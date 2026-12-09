@@ -48,6 +48,12 @@ docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{"\n"}}
 - **Caddy**. Użyj `reverse_proxy` do adresu backendu. Domyślne nagłówki przekazują protokół i adres klienta. Dla panelu możesz dodać osobny matcher. [Dokumentacja reverse_proxy Caddy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
 - **Traefik**. Skieruj router HTTPS do prywatnej usługi i ustaw port usługi na `SMS_GATEWAY_PORT`. W razie ograniczeń dostępu utwórz osobny router dla `/admin`. [Dokumentacja usług HTTP Traefik](https://doc.traefik.io/traefik/reference/routing-configuration/http/load-balancing/service/)
 
+## Logi i odpowiedź HTTPS 403
+
+`docker compose logs -f gateway` pokazuje jednoliniowe logi z czasem ustawionym w `SMS_GATEWAY_TIME_ZONE`. Poziom logów ustawisz przez `SMS_GATEWAY_LOG_LEVEL`. Do przetwarzania maszynowego wybierz `SMS_GATEWAY_LOG_FORMAT=json`. W terminalu bez obsługi kolorów ustaw `SMS_GATEWAY_LOG_COLOR=Disabled`. [Formatowanie logów konsolowych .NET](https://learn.microsoft.com/en-us/dotnet/core/extensions/logging/console-log-formatter)
+
+Jeśli przeglądarka używa HTTPS, a panel odpowiada `https_required`, sprawdź oba nagłówki przekazywane w bloku proxy. Tymczasowo ustaw `SMS_GATEWAY_LOG_PROXY_LEVEL=Debug`, odtwórz kontener przez `docker compose up -d gateway` i ponów wejście do panelu. Wpis `Unknown proxy` podaje źródłowy adres połączenia widziany przez bramkę. Gdy należy do Twojego proxy, wpisz ten adres bez portu jako `SMS_GATEWAY_TRUSTED_PROXY`, przywróć poziom `Warning` i odtwórz kontener. [Diagnostyka nagłówków przekazywanych przez proxy](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0#troubleshoot)
+
 ## Sprawdzenie konfiguracji przy błędzie startu
 
 Jeśli kontener zatrzymuje się podczas walidacji konfiguracji, jego log podaje klucz ustawienia do poprawienia. Możesz wykonać tę samą walidację po zbudowaniu obrazu w zadaniu jednorazowym, bez uruchamiania serwera lub migracji.

@@ -15,7 +15,7 @@ public static class GatewaySecurity
     public static void AddGatewaySecurity(this WebApplicationBuilder builder)
     {
         builder.Logging.ClearProviders();
-        builder.Logging.AddJsonConsole();
+        builder.Logging.AddConsole();
         builder.WebHost.ConfigureKestrel((context, server) =>
         {
             server.AddServerHeader = false;
@@ -52,7 +52,13 @@ public static class GatewaySecurity
             });
             if (!app.Environment.IsDevelopment() && !context.Request.IsHttps && context.Request.Path.StartsWithSegments("/admin"))
             {
-                await RequestErrors.Error(context, 403, "https_required", "Panel administratora wymaga HTTPS.").ExecuteAsync(context);
+                app.Logger.LogWarning(
+                    "Panel zwrócił 403 (https_required). Nagłówki pozostałe po obsłudze proxy X-Forwarded-Proto={ProtoPresent}, X-Forwarded-For={ForPresent}. Żądanie {RequestId}.",
+                    context.Request.Headers.ContainsKey("X-Forwarded-Proto"),
+                    context.Request.Headers.ContainsKey("X-Forwarded-For"),
+                    context.TraceIdentifier);
+                await RequestErrors.Error(context, 403, "https_required", "Bramka nie rozpoznała HTTPS dla tego żądania do panelu.")
+                    .ExecuteAsync(context);
                 return;
             }
 

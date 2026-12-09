@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dodano tekstowe logi z datą, czasem i kolorem poziomu oraz diagnostykę nagłówków proxy przy odpowiedzi `https_required`.
 - Walidacja startowa wskazuje konkretne klucze konfiguracji. Polecenie `--check-config` sprawdza je w zadaniu jednorazowym.
 - Compose buduje obraz bramki lokalnie i pomija próbę jego pobrania z rejestru.
 - Uzupełniono instrukcję wdrożenia, przykłady REST i raport odbioru. Doprecyzowano walidację polskich numerów komórkowych SMSIK.

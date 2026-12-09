@@ -64,15 +64,18 @@ public sealed class SecurityTests
         Assert.Equal(StatusCodes.Status403Forbidden, denied.Response.StatusCode);
         var allowed = await ForwardedAsync("192.0.2.10");
         Assert.Equal(StatusCodes.Status200OK, allowed.Response.StatusCode);
+        var incomplete = await ForwardedAsync("192.0.2.10", includeForwardedFor: false);
+        Assert.Equal(StatusCodes.Status403Forbidden, incomplete.Response.StatusCode);
 
-        Task<HttpContext> ForwardedAsync(string address) => gateway.Server.SendAsync(context =>
+        Task<HttpContext> ForwardedAsync(string address, bool includeForwardedFor = true) => gateway.Server.SendAsync(context =>
         {
             context.Connection.RemoteIpAddress = IPAddress.Parse(address);
             context.Request.Scheme = "http";
             context.Request.Method = "GET";
             context.Request.Path = "/admin/login";
             context.Request.Headers["X-Forwarded-Proto"] = "https";
-            context.Request.Headers["X-Forwarded-For"] = "192.0.2.1";
+            if (includeForwardedFor)
+                context.Request.Headers["X-Forwarded-For"] = "192.0.2.1";
         }, ct);
     }
 

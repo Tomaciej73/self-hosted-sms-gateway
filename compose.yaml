@@ -15,6 +15,11 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: ${SMS_GATEWAY_ENVIRONMENT:-Production}
       ASPNETCORE_HTTP_PORTS: ${SMS_GATEWAY_PORT:-8080}
+      TZ: ${SMS_GATEWAY_TIME_ZONE:-Europe/Warsaw}
+      Logging__Console__FormatterName: ${SMS_GATEWAY_LOG_FORMAT:-simple}
+      Logging__Console__FormatterOptions__ColorBehavior: ${SMS_GATEWAY_LOG_COLOR:-Enabled}
+      Logging__LogLevel__Default: ${SMS_GATEWAY_LOG_LEVEL:-Information}
+      Logging__LogLevel__Microsoft.AspNetCore.HttpOverrides.ForwardedHeadersMiddleware: ${SMS_GATEWAY_LOG_PROXY_LEVEL:-Warning}
       Gateway__DataDirectory: ${SMS_GATEWAY_DATA_DIR:-/data}
       Gateway__DatabaseFile: ${SMS_GATEWAY_DATABASE_FILE:-gateway.db}
       Gateway__KeyDirectory: ${SMS_GATEWAY_KEYS_DIR:-/keys}
