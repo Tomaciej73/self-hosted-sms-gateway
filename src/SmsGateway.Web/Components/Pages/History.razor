@@ -60,6 +60,7 @@
 @code {
     [SupplyParameterFromQuery] public string? Page { get; set; }
     [SupplyParameterFromQuery] public string? Filter { get; set; }
+    [SupplyParameterFromQuery] public string? Application { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
 
     private Page<SmsMessage>? result;
@@ -75,6 +76,8 @@
         try
         {
             selection = Filters.Read(HttpContext.User, Filter);
+            if (string.IsNullOrEmpty(Filter) && Guid.TryParse(Application, out var appId))
+                selection = selection with { Application = appId };
             result = await Messages.PaginateAsync(Queries.History(selection),
                 int.TryParse(Page, out var number) ? number : null, null, HttpContext.RequestAborted);
         }
@@ -87,5 +90,7 @@
 
     private string PageUrl(int value) => "/admin/messages?page=" + value.ToString(CultureInfo.InvariantCulture) + FilterQuery("&");
     private string ExportUrl() => "/admin/messages/export" + FilterQuery("?");
-    private string FilterQuery(string separator) => string.IsNullOrEmpty(Filter) ? "" : separator + "filter=" + Uri.EscapeDataString(Filter);
+    private string FilterQuery(string separator) => !string.IsNullOrEmpty(Filter)
+        ? separator + "filter=" + Uri.EscapeDataString(Filter)
+        : selection?.Application is { } id ? separator + "application=" + id : "";
 }

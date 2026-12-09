@@ -133,9 +133,12 @@ public static class AdminEndpoints
 
     private static async Task<IResult> ExportAsync(
         HttpContext context, AdminQueries queries, AdminStore admin, GatewayOptions options, AdminFilters filters,
-        string? filter, CancellationToken ct)
+        string? filter, Guid? application, CancellationToken ct)
     {
-        var rows = await queries.History(filters.Read(context.User, filter))
+        var selection = filters.Read(context.User, filter);
+        if (string.IsNullOrEmpty(filter) && application.HasValue)
+            selection = selection with { Application = application };
+        var rows = await queries.History(selection)
             .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).Take(options.MaxExportRows).ToListAsync(ct);
         var csv = new StringBuilder("id,utworzono_utc,aplikacja,odbiorca,tresc,dostawca,status,segmenty,koszt,waluta,proby\r\n");
         foreach (var row in rows)

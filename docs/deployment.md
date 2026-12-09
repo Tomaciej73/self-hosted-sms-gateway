@@ -1,0 +1,73 @@
+# Uruchomienie i utrzymanie
+
+## Docker Compose
+
+Skopiuj `.env.example` do lokalnego `.env`. Ustaw adres nasłuchu, port hosta, nazwę projektu Compose i katalog plików sekretów. Program odczytuje także konfigurację .NET przez zmienne `Gateway__...`. Ustawienia wysyłki i limity z `Gateway:Defaults` oraz `Gateway:GlobalPolicy` inicjalizują pustą bazę. Późniejsze zmiany tych ustawień wprowadza się w panelu. Obraz działa jako użytkownik bez roota i przechowuje bazę, klucze i kopie w trzech wolumenach.
+
+Do lokalnej symulacji na loopback ustaw `SMS_GATEWAY_ENVIRONMENT=Development` i zostaw wyłączone `SMS_GATEWAY_ALLOW_LIVE_PROVIDERS` oraz `SMS_GATEWAY_SMSIK_CONTRACT_APPROVED`. W produkcji ustaw `Production` i umieść bramkę za HTTPS. Użyj przypiętej wersji obrazu wskazanej w `SMS_GATEWAY_IMAGE`. Opcjonalnie zbuduj obraz dla własnej architektury. [Dokumentacja wieloplatformowych buildów Docker](https://docs.docker.com/build/building/multi-platform/)
+
+```bash
+docker compose build gateway
+docker compose run --rm --no-deps gateway --migrate-only
+docker compose up -d --no-build --wait gateway
+docker compose ps
+```
+
+W produkcji ustaw `SMS_GATEWAY_AUTO_MIGRATE=false` po wykonaniu migracji w zadaniu jednorazowym. `/health/live` odpowiada, gdy działa proces HTTP. `/health/ready` sprawdza bazę. Publiczne proxy może ograniczyć oba adresy do monitoringu.
+
+## Sekrety i pierwsze logowanie
+
+Ustaw `SMS_GATEWAY_SECRETS_HOST_DIR` na własny katalog poza katalogiem roboczym i użyj nakładki `compose.secrets.example.yaml`. Pliki mają być czytelne dla użytkownika procesu kontenera. Sprawdź jego UID poleceniem `docker compose run --rm --no-deps --entrypoint id gateway -u` i zabezpiecz katalog uprawnieniami systemu plików. Nazwa pliku odpowiada kluczowi .NET, gdzie `__` rozdziela segmenty.
+
+| Nazwa pliku | Zawartość |
+| --- | --- |
+| `Gateway__Bootstrap__UserName` | Nazwa pierwszego administratora. |
+| `Gateway__Bootstrap__Password` | Jego unikalne, długie hasło. |
+| `Gateway__Credentials__smsik__ApiKey` | Klucz dostawcy z panelu SMSIK, potrzebny tylko do rzeczywistej integracji. |
+
+```bash
+docker compose -f compose.yaml -f compose.secrets.example.yaml run --rm --no-deps gateway --bootstrap-admin
+docker compose -f compose.yaml -f compose.secrets.example.yaml up -d --no-build --wait gateway
+```
+
+Po poprawnym bootstrapie usuń dwa pliki bootstrapu z katalogu sekretów. Otwórz `/admin/login` i przejdź przez [konfigurację Mock](admin.md). Alternatywnie użyj mechanizmu plików sekretów wybranego orchestratora i wskaż ich katalog w `Gateway:SecretsDirectory`.
+
+## Reverse proxy i TLS
+
+Zakończ TLS na Nginx, Caddy lub Traefiku. Backend może przyjmować HTTP na prywatnej sieci albo loopback. W `SMS_GATEWAY_TRUSTED_PROXY` zapisz adres źródłowy proxy widziany przez bramkę. Dla Nginx działającego na hoście oraz mostka Docker często jest to adres bramy mostka. Odczytaj go dla swojego kontenera i zweryfikuj, że odpowiada połączeniu proxy. Użyj `Gateway__TrustedProxies__1` i kolejnych wpisów tylko przy wielu adapterach proxy. [Microsoft Learn o przekazywanych nagłówkach](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)
+
+```bash
+docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{"\n"}}{{end}}' "$(docker compose ps -q gateway)"
+```
+
+- **Nginx**. Ustaw `proxy_pass` na prywatny adres i port z Compose. W odpowiedniej lokalizacji przekaż `Host $host`, `X-Forwarded-For $remote_addr` oraz `X-Forwarded-Proto $scheme` przez `proxy_set_header`. Ustaw limit rozmiaru żądań odpowiedni dla `Gateway:MaxRequestBytes`. Wystaw publicznie potrzebne ścieżki API oraz webhook, a `/admin` możesz ograniczyć do adresów administratorów lub sieci prywatnej. [Dokumentacja proxy Nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)
+- **Caddy**. Użyj `reverse_proxy` do adresu backendu. Domyślne nagłówki przekazują protokół i adres klienta. Dla panelu możesz dodać osobny matcher. [Dokumentacja reverse_proxy Caddy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
+- **Traefik**. Skieruj router HTTPS do prywatnej usługi i ustaw port usługi na `SMS_GATEWAY_PORT`. W razie ograniczeń dostępu utwórz osobny router dla `/admin`. [Dokumentacja usług HTTP Traefik](https://doc.traefik.io/traefik/reference/routing-configuration/http/load-balancing/service/)
+
+## Kopie i odtworzenie
+
+Kopia SQLite używa mechanizmu online backup i obejmuje commity znajdujące się w WAL. Nadaj plikom kopii swoją retencję i ogranicz dostęp do nich. Kopia zawiera historię SMS. Kopia kluczy zawiera materiał umożliwiający odczyt danych chronionych przez aplikację. Przechowuj je poza hostem w chronionych lokalizacjach. [Microsoft Learn o kopiach SQLite](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/backup)
+
+Zdefiniuj `SNAPSHOT` jako nową nazwę pliku oraz `KEY_ARCHIVE` jako prywatną ścieżkę pliku na hoście. Poniżej `docker compose` oznacza ten sam zestaw plików Compose używany przy uruchomieniu.
+
+```bash
+umask 077
+docker compose run --rm --no-deps gateway --backup "$SNAPSHOT"
+docker compose cp "gateway:${SMS_GATEWAY_BACKUPS_DIR:?}/$SNAPSHOT" .
+docker compose exec -T gateway sh -c 'tar -C "$Gateway__KeyDirectory" -cf - .' > "$KEY_ARCHIVE"
+```
+
+Odtworzenie na tym samym hoście wykonaj podczas zatrzymanej usługi. Zmień `SMS_GATEWAY_DATABASE_FILE` na nową nazwę pliku. Procedura zostawia dotychczasową bazę na wolumenie. Na nowym hoście przekaż plik kopii do wolumenu kopii i przenieś key ring do pustego wolumenu kluczy. Zabezpiecz pliki sekretów osobno.
+
+```bash
+docker compose stop gateway
+docker compose run --rm --no-deps gateway --restore "$SNAPSHOT"
+docker compose run --rm --no-deps gateway --migrate-only
+docker compose up -d --no-build --wait gateway
+```
+
+Odtworzenie wyłącza wysyłkę. Zlecenia rzeczywiste, które w kopii nadal oczekiwały na wysyłkę, zostają oznaczone jako nieznane, ponieważ dostawca mógł przyjąć je po utworzeniu kopii. Sprawdź historię i porównaj ją z panelem dostawcy przed ponownym włączeniem wysyłki.
+
+## Aktualizacja
+
+Złóż kopię danych i kluczy. Zbuduj nową wersję z wybranego tagu albo pobierz przypięty obraz. Zatrzymaj bramkę, wykonaj `--migrate-only` zadaniem jednorazowym i uruchom Compose z kontrolą gotowości. Sprawdź logowanie, historię oraz wysyłkę na Mock w środowisku testowym. W przypadku cofania zmiany bazy użyj odpowiadającej wersji obrazu i kopii. Pozostaw poprzedni plik bazy do czasu weryfikacji.

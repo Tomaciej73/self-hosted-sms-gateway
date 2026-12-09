@@ -18,6 +18,7 @@ public sealed class GatewayFactory : WebApplicationFactory<Program>
             {
                 ["Gateway:DataDirectory"] = directory.FullName,
                 ["Gateway:KeyDirectory"] = Path.Combine(directory.FullName, "keys"),
+                ["Gateway:BackupDirectory"] = Path.Combine(directory.FullName, "backups"),
                 ["Gateway:ApplyMigrationsOnStartup"] = "true",
                 ["Gateway:WorkerEnabled"] = "false"
             }));

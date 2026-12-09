@@ -7,6 +7,8 @@ public sealed class StoragePaths(GatewayOptions options, string contentRoot, boo
 {
     public string DataDirectory { get; } = Path.GetFullPath(options.DataDirectory, contentRoot);
     public string KeyDirectory { get; } = Path.GetFullPath(options.KeyDirectory, contentRoot);
+    public string BackupDirectory { get; } = Path.GetFullPath(options.BackupDirectory, contentRoot);
+    public int TimeoutSeconds => options.DatabaseTimeoutSeconds;
 
     public string DatabasePath => options.DatabaseFile == Path.GetFileName(options.DatabaseFile) &&
         options.DatabaseFile is not ("" or "." or "..")

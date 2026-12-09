@@ -91,7 +91,8 @@ public static class GatewaySecurity
             options.LeaseSeconds <= options.ProviderTimeoutSeconds || options.WebhookClockSkewSeconds < 0 ||
             options.Currency.Length != 3 || !options.Currency.All(char.IsAsciiLetterUpper) ||
             options.TrustedProxies.Any(address => !IPAddress.TryParse(address, out _)) ||
-            string.IsNullOrWhiteSpace(options.DataDirectory) || string.IsNullOrWhiteSpace(options.KeyDirectory))
+            string.IsNullOrWhiteSpace(options.DataDirectory) || string.IsNullOrWhiteSpace(options.KeyDirectory) ||
+            string.IsNullOrWhiteSpace(options.BackupDirectory))
             throw new InvalidOperationException("Gateway configuration contains invalid limits, paths, currency or proxy addresses.");
 
         var initial = options.Defaults;

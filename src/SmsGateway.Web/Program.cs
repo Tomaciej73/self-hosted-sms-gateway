@@ -17,7 +17,14 @@ using SmsGateway.Web.Admin;
 using SmsGateway.Web.Api;
 using SmsGateway.Web.Components;
 
-var builder = WebApplication.CreateBuilder(args.Where(argument => argument is not ("--probe" or "--migrate-only" or "--bootstrap-admin")).ToArray());
+var storageCommand = args.FirstOrDefault() is "--backup" or "--restore";
+if (storageCommand && args.Length != 2)
+{
+    Console.Error.WriteLine("Podaj jedną nazwę pliku kopii.");
+    return 2;
+}
+var builder = WebApplication.CreateBuilder(storageCommand ? [] :
+    args.Where(argument => argument is not ("--probe" or "--migrate-only" or "--bootstrap-admin")).ToArray());
 if (builder.Configuration["Gateway:SecretsDirectory"] is { Length: > 0 } secretsDirectory)
     builder.Configuration.AddKeyPerFile(Path.GetFullPath(secretsDirectory, builder.Environment.ContentRootPath), optional: true);
 if (args.Contains("--probe"))
@@ -55,6 +62,7 @@ builder.Services.AddSingleton(services => new StoragePaths(
 builder.Services.AddDbContext<GatewayDbContext>((services, options) =>
     options.UseSqlite(services.GetRequiredService<StoragePaths>().ConnectionString));
 builder.Services.AddScoped<DatabaseBootstrap>();
+builder.Services.AddSingleton<DatabaseMaintenance>();
 builder.Services.AddSingleton<ISmsProvider, MockSmsProvider>();
 builder.Services.AddSingleton<ISmsProvider, SmsikProvider>();
 builder.Services.AddSingleton<ProviderSecrets>();
@@ -114,6 +122,28 @@ builder.Services.AddRateLimiter(rate =>
 });
 
 var app = builder.Build();
+if (storageCommand)
+{
+    try
+    {
+        var maintenance = app.Services.GetRequiredService<DatabaseMaintenance>();
+        await (args[0] == "--backup"
+            ? maintenance.BackupAsync(args[1], app.Lifetime.ApplicationStopping)
+            : maintenance.RestoreAsync(args[1], app.Lifetime.ApplicationStopping));
+        app.Logger.LogInformation("Operacja kopii SQLite zakończyła się prawidłowo.");
+        return 0;
+    }
+    catch (InvalidOperationException failure)
+    {
+        app.Logger.LogError("Operacja kopii SQLite przerwana. {Reason}", failure.Message);
+        return 1;
+    }
+    catch (Exception failure)
+    {
+        app.Logger.LogError("Operacja kopii SQLite przerwana. Typ błędu {ErrorType}", failure.GetType().Name);
+        return 1;
+    }
+}
 if (args.Contains("--migrate-only") || args.Contains("--bootstrap-admin") ||
     app.Services.GetRequiredService<GatewayOptions>().ApplyMigrationsOnStartup)
 {

@@ -6,16 +6,26 @@ services:
       args:
         SDK_IMAGE: ${SMS_GATEWAY_SDK_IMAGE:-mcr.microsoft.com/dotnet/sdk:10.0.405}
         RUNTIME_IMAGE: ${SMS_GATEWAY_RUNTIME_IMAGE:-mcr.microsoft.com/dotnet/aspnet:10.0.16}
+        DATA_DIRECTORY: ${SMS_GATEWAY_DATA_DIR:-/data}
+        STATE_DIRECTORY: ${SMS_GATEWAY_KEYS_DIR:-/keys}
+        BACKUP_DIRECTORY: ${SMS_GATEWAY_BACKUPS_DIR:-/backups}
     ports:
       - "${SMS_GATEWAY_BIND:-127.0.0.1}:${SMS_GATEWAY_HOST_PORT:-8080}:${SMS_GATEWAY_PORT:-8080}"
     environment:
       ASPNETCORE_ENVIRONMENT: ${SMS_GATEWAY_ENVIRONMENT:-Production}
       ASPNETCORE_HTTP_PORTS: ${SMS_GATEWAY_PORT:-8080}
       Gateway__DataDirectory: ${SMS_GATEWAY_DATA_DIR:-/data}
+      Gateway__DatabaseFile: ${SMS_GATEWAY_DATABASE_FILE:-gateway.db}
       Gateway__KeyDirectory: ${SMS_GATEWAY_KEYS_DIR:-/keys}
+      Gateway__BackupDirectory: ${SMS_GATEWAY_BACKUPS_DIR:-/backups}
       Gateway__SecretsDirectory: ${SMS_GATEWAY_SECRETS_DIR:-/run/secrets}
       Gateway__ProbeUrl: http://127.0.0.1:${SMS_GATEWAY_PORT:-8080}/health/ready
+      Gateway__TrustedProxies__0: ${SMS_GATEWAY_TRUSTED_PROXY:-127.0.0.1}
+      Gateway__ApplyMigrationsOnStartup: ${SMS_GATEWAY_AUTO_MIGRATE:-true}
+      Gateway__AllowLiveProviders: ${SMS_GATEWAY_ALLOW_LIVE_PROVIDERS:-false}
+      Gateway__Smsik__ContractApproved: ${SMS_GATEWAY_SMSIK_CONTRACT_APPROVED:-false}
     init: true
+    restart: ${SMS_GATEWAY_RESTART:-unless-stopped}
     stop_grace_period: ${SMS_GATEWAY_STOP_GRACE:-30s}
     read_only: true
     tmpfs:
@@ -32,7 +42,9 @@ services:
     volumes:
       - database:${SMS_GATEWAY_DATA_DIR:-/data}
       - keys:${SMS_GATEWAY_KEYS_DIR:-/keys}
+      - backups:${SMS_GATEWAY_BACKUPS_DIR:-/backups}
 
 volumes:
   database:
   keys:
+  backups:

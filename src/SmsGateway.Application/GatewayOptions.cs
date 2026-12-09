@@ -6,6 +6,7 @@ public sealed class GatewayOptions
 {
     public string DataDirectory { get; set; } = "";
     public string KeyDirectory { get; set; } = "";
+    public string BackupDirectory { get; set; } = "";
     public string FingerprintKeyFile { get; set; } = "";
     public string DatabaseFile { get; set; } = "";
     public int DatabaseTimeoutSeconds { get; set; }
