@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SmsGateway.Application;
 using SmsGateway.Application.Providers;
 using SmsGateway.Infrastructure.Administration;
@@ -24,7 +25,7 @@ if (storageCommand && args.Length != 2)
     return 2;
 }
 var builder = WebApplication.CreateBuilder(storageCommand ? [] :
-    args.Where(argument => argument is not ("--probe" or "--migrate-only" or "--bootstrap-admin")).ToArray());
+    args.Where(argument => argument is not ("--probe" or "--check-config" or "--migrate-only" or "--bootstrap-admin")).ToArray());
 if (builder.Configuration["Gateway:SecretsDirectory"] is { Length: > 0 } secretsDirectory)
     builder.Configuration.AddKeyPerFile(Path.GetFullPath(secretsDirectory, builder.Environment.ContentRootPath), optional: true);
 if (args.Contains("--probe"))
@@ -122,6 +123,24 @@ builder.Services.AddRateLimiter(rate =>
 });
 
 var app = builder.Build();
+GatewayOptions gatewayOptions;
+try
+{
+    gatewayOptions = app.Services.GetRequiredService<GatewayOptions>();
+}
+catch (OptionsValidationException validation)
+{
+    foreach (var failure in validation.Failures)
+        app.Logger.LogError("Błąd konfiguracji. {GatewaySetting}", failure);
+    return 1;
+}
+
+if (args.Contains("--check-config"))
+{
+    app.Logger.LogInformation("Walidacja ustawień bramki zakończona pomyślnie.");
+    return 0;
+}
+
 if (storageCommand)
 {
     try
@@ -144,8 +163,7 @@ if (storageCommand)
         return 1;
     }
 }
-if (args.Contains("--migrate-only") || args.Contains("--bootstrap-admin") ||
-    app.Services.GetRequiredService<GatewayOptions>().ApplyMigrationsOnStartup)
+if (args.Contains("--migrate-only") || args.Contains("--bootstrap-admin") || gatewayOptions.ApplyMigrationsOnStartup)
 {
     await using var scope = app.Services.CreateAsyncScope();
     await scope.ServiceProvider.GetRequiredService<DatabaseBootstrap>().InitializeAsync(app.Lifetime.ApplicationStopping);

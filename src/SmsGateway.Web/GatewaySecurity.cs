@@ -4,6 +4,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.Options;
 using SmsGateway.Application;
 using SmsGateway.Web.Api;
 
@@ -81,32 +82,79 @@ public static class GatewaySecurity
 
     public static GatewayOptions Validate(GatewayOptions options)
     {
-        if (new[] { options.DatabaseTimeoutSeconds, options.WorkerPollSeconds, options.LeaseSeconds,
-            options.ProviderTimeoutSeconds, options.ProviderMaxResponseBytes, options.PollStatusSeconds,
-            options.WebhookMaxAgeSeconds, options.RetentionCheckSeconds, options.HistoryRetentionDays, options.BatchSize,
-            options.MaxPageSize, options.DashboardDays, options.MaxExportRows, options.MaxRequestBytes,
-            options.ApiRequestsPerMinute, options.IpRequestsPerMinute, options.LoginRequestsPerMinute, options.AdminSessionMinutes,
-            options.AdminLockoutMinutes, options.AdminFailedAttempts, options.AdminMinimumPasswordLength,
-            options.LastUsedWriteIntervalSeconds }.Any(value => value <= 0) ||
-            options.LeaseSeconds <= options.ProviderTimeoutSeconds || options.WebhookClockSkewSeconds < 0 ||
-            options.MockSendDelayMilliseconds < 0 || options.MockSendDelayMilliseconds >= options.LeaseSeconds * 1000L ||
-            options.Currency.Length != 3 || !options.Currency.All(char.IsAsciiLetterUpper) ||
-            options.CurrencyMinorDigits is < 0 or > 6 ||
-            options.TrustedProxies.Any(address => !IPAddress.TryParse(address, out _)) ||
-            string.IsNullOrWhiteSpace(options.DataDirectory) || string.IsNullOrWhiteSpace(options.KeyDirectory) ||
-            string.IsNullOrWhiteSpace(options.BackupDirectory))
-            throw new InvalidOperationException("Gateway configuration contains invalid limits, paths, currency or proxy addresses.");
-
+        var failures = new List<string>();
         var initial = options.Defaults;
-        if (initial.RetentionDays <= 0 || initial.RetentionDays > options.HistoryRetentionDays ||
-            initial.MaxQueueSize <= 0 || initial.MaxMessageLength <= 0 || initial.DefaultTtlSeconds <= 0 ||
-            initial.MaxTtlSeconds < initial.DefaultTtlSeconds || initial.MaxAttempts <= 0 ||
-            initial.RetryBaseSeconds <= 0 || initial.RetryMaxSeconds < initial.RetryBaseSeconds ||
-            options.GlobalPolicy.RecipientRateLimitWindowSeconds <= 0 ||
-            options.InitialProviders.Any(provider => provider.SegmentPriceMinorUnits < 0))
-            throw new InvalidOperationException("Gateway settings contain invalid initial retention, pricing or queue values.");
+        (string Key, int Value)[] positiveLimits =
+        [
+            (nameof(options.DatabaseTimeoutSeconds), options.DatabaseTimeoutSeconds),
+            (nameof(options.WorkerPollSeconds), options.WorkerPollSeconds),
+            (nameof(options.LeaseSeconds), options.LeaseSeconds),
+            (nameof(options.ProviderTimeoutSeconds), options.ProviderTimeoutSeconds),
+            (nameof(options.ProviderMaxResponseBytes), options.ProviderMaxResponseBytes),
+            (nameof(options.PollStatusSeconds), options.PollStatusSeconds),
+            (nameof(options.WebhookMaxAgeSeconds), options.WebhookMaxAgeSeconds),
+            (nameof(options.RetentionCheckSeconds), options.RetentionCheckSeconds),
+            (nameof(options.HistoryRetentionDays), options.HistoryRetentionDays),
+            (nameof(options.BatchSize), options.BatchSize),
+            (nameof(options.MaxPageSize), options.MaxPageSize),
+            (nameof(options.DashboardDays), options.DashboardDays),
+            (nameof(options.MaxExportRows), options.MaxExportRows),
+            (nameof(options.MaxRequestBytes), options.MaxRequestBytes),
+            (nameof(options.ApiRequestsPerMinute), options.ApiRequestsPerMinute),
+            (nameof(options.IpRequestsPerMinute), options.IpRequestsPerMinute),
+            (nameof(options.LoginRequestsPerMinute), options.LoginRequestsPerMinute),
+            (nameof(options.AdminSessionMinutes), options.AdminSessionMinutes),
+            (nameof(options.AdminLockoutMinutes), options.AdminLockoutMinutes),
+            (nameof(options.AdminFailedAttempts), options.AdminFailedAttempts),
+            (nameof(options.AdminMinimumPasswordLength), options.AdminMinimumPasswordLength),
+            (nameof(options.LastUsedWriteIntervalSeconds), options.LastUsedWriteIntervalSeconds),
+            ($"Defaults:{nameof(initial.RetentionDays)}", initial.RetentionDays),
+            ($"Defaults:{nameof(initial.MaxQueueSize)}", initial.MaxQueueSize),
+            ($"Defaults:{nameof(initial.MaxMessageLength)}", initial.MaxMessageLength),
+            ($"Defaults:{nameof(initial.DefaultTtlSeconds)}", initial.DefaultTtlSeconds),
+            ($"Defaults:{nameof(initial.MaxAttempts)}", initial.MaxAttempts),
+            ($"Defaults:{nameof(initial.RetryBaseSeconds)}", initial.RetryBaseSeconds),
+            ($"GlobalPolicy:{nameof(options.GlobalPolicy.RecipientRateLimitWindowSeconds)}", options.GlobalPolicy.RecipientRateLimitWindowSeconds)
+        ];
+        foreach (var (key, value) in positiveLimits)
+            Require(value > 0, key, "ustaw wartość większą od zera.");
+
+        Require(options.LeaseSeconds > options.ProviderTimeoutSeconds, nameof(options.LeaseSeconds),
+            "ustaw wartość większą od Gateway:ProviderTimeoutSeconds.");
+        Require(options.WebhookClockSkewSeconds >= 0, nameof(options.WebhookClockSkewSeconds), "ustaw wartość nieujemną.");
+        Require(options.MockSendDelayMilliseconds >= 0 && options.MockSendDelayMilliseconds < options.LeaseSeconds * 1000L,
+            nameof(options.MockSendDelayMilliseconds), "ustaw nieujemne opóźnienie krótsze od dzierżawy kolejki.");
+        Require(options.Currency.Length == 3 && options.Currency.All(char.IsAsciiLetterUpper), nameof(options.Currency),
+            "podaj trzyliterowy kod waluty wielkimi literami.");
+        Require(options.CurrencyMinorDigits is >= 0 and <= 6, nameof(options.CurrencyMinorDigits), "ustaw wartość od 0 do 6.");
+        Require(!string.IsNullOrWhiteSpace(options.DataDirectory), nameof(options.DataDirectory), "podaj katalog bazy.");
+        Require(!string.IsNullOrWhiteSpace(options.KeyDirectory), nameof(options.KeyDirectory), "podaj katalog kluczy.");
+        Require(!string.IsNullOrWhiteSpace(options.BackupDirectory), nameof(options.BackupDirectory), "podaj katalog kopii.");
+
+        for (var index = 0; index < options.TrustedProxies.Length; index++)
+            Require(IPAddress.TryParse(options.TrustedProxies[index], out _),
+                $"TrustedProxies:{index}", "podaj pojedynczy adres IPv4 albo IPv6.");
+
+        Require(initial.RetentionDays <= options.HistoryRetentionDays, $"Defaults:{nameof(initial.RetentionDays)}",
+            "ustaw wartość nie większą od Gateway:HistoryRetentionDays.");
+        Require(initial.MaxTtlSeconds >= initial.DefaultTtlSeconds, $"Defaults:{nameof(initial.MaxTtlSeconds)}",
+            "ustaw wartość co najmniej równą Gateway:Defaults:DefaultTtlSeconds.");
+        Require(initial.RetryMaxSeconds >= initial.RetryBaseSeconds, $"Defaults:{nameof(initial.RetryMaxSeconds)}",
+            "ustaw wartość co najmniej równą Gateway:Defaults:RetryBaseSeconds.");
+        for (var index = 0; index < options.InitialProviders.Length; index++)
+            Require(options.InitialProviders[index].SegmentPriceMinorUnits is not < 0,
+                $"InitialProviders:{index}:SegmentPriceMinorUnits", "ustaw nieujemną stawkę segmentu.");
+
+        if (failures.Count > 0)
+            throw new OptionsValidationException("Gateway", typeof(GatewayOptions), failures);
 
         return options;
+
+        void Require(bool valid, string key, string requirement)
+        {
+            if (!valid)
+                failures.Add($"Gateway:{key} - {requirement}");
+        }
     }
 }
 

@@ -2,16 +2,41 @@ using System.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using SmsGateway.Application;
 using SmsGateway.Domain;
 using SmsGateway.Infrastructure.Administration;
 using SmsGateway.Infrastructure.Persistence;
 using SmsGateway.Infrastructure.Queue;
+using SmsGateway.Web;
 
 namespace SmsGateway.IntegrationTests;
 
 public sealed class SecurityTests
 {
+    [Fact]
+    public async Task ConfigurationValidationIdentifiesInvalidSettingsWithoutExposingValues()
+    {
+        await using var gateway = new GatewayFactory();
+        var config = gateway.Services.GetRequiredService<IConfiguration>();
+        var options = config.GetRequiredSection("Gateway").Get<GatewayOptions>()!;
+        const string invalidAddress = "invalid-proxy-fixture";
+        options.TrustedProxies = [invalidAddress];
+        options.KeyDirectory = "";
+        options.ProviderTimeoutSeconds = 0;
+        options.Defaults.MaxTtlSeconds = options.Defaults.DefaultTtlSeconds - 1;
+
+        var validation = Assert.Throws<OptionsValidationException>(() => GatewaySecurity.Validate(options));
+        Assert.Equal(4, validation.Failures.Count());
+        Assert.Contains(validation.Failures, failure => failure.StartsWith("Gateway:TrustedProxies:0 ", StringComparison.Ordinal));
+        Assert.Contains(validation.Failures, failure => failure.StartsWith("Gateway:KeyDirectory ", StringComparison.Ordinal));
+        Assert.Contains(validation.Failures, failure => failure.StartsWith("Gateway:ProviderTimeoutSeconds ", StringComparison.Ordinal));
+        Assert.Contains(validation.Failures, failure => failure.StartsWith("Gateway:Defaults:MaxTtlSeconds ", StringComparison.Ordinal));
+        Assert.DoesNotContain(invalidAddress, validation.Message);
+    }
+
     [Fact]
     public async Task BeforeAuthenticationRequestsAreSizeAndRateLimited()
     {

@@ -38,6 +38,8 @@ Po poprawnym bootstrapie usuń dwa pliki bootstrapu z katalogu sekretów. Otwór
 
 Zakończ TLS na Nginx, Caddy lub Traefiku. Backend może przyjmować HTTP na prywatnej sieci albo loopback. W `SMS_GATEWAY_TRUSTED_PROXY` zapisz adres źródłowy proxy widziany przez bramkę. Dla Nginx działającego na hoście oraz mostka Docker często jest to adres bramy mostka. Odczytaj go dla swojego kontenera i zweryfikuj, że odpowiada połączeniu proxy. Użyj `Gateway__TrustedProxies__1` i kolejnych wpisów tylko przy wielu adapterach proxy. [Microsoft Learn o przekazywanych nagłówkach](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)
 
+`SMS_GATEWAY_TRUSTED_PROXY` przyjmuje jeden adres IPv4 albo IPv6, bez schematu, portu i maski sieciowej. Ustawienie z Compose jest dostępne w aplikacji jako `Gateway:TrustedProxies:0`. Sprawdź wyrenderowaną wartość poleceniem `docker compose config | grep 'Gateway__TrustedProxies__0:'`.
+
 ```bash
 docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{"\n"}}{{end}}' "$(docker compose ps -q gateway)"
 ```
@@ -45,6 +47,17 @@ docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{"\n"}}
 - **Nginx**. Ustaw `proxy_pass` na prywatny adres i port z Compose. W odpowiedniej lokalizacji przekaż `Host $host`, `X-Forwarded-For $remote_addr` oraz `X-Forwarded-Proto $scheme` przez `proxy_set_header`. Ustaw limit rozmiaru żądań odpowiedni dla `Gateway:MaxRequestBytes`. Wystaw publicznie potrzebne ścieżki API oraz webhook, a `/admin` możesz ograniczyć do adresów administratorów lub sieci prywatnej. [Dokumentacja proxy Nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)
 - **Caddy**. Użyj `reverse_proxy` do adresu backendu. Domyślne nagłówki przekazują protokół i adres klienta. Dla panelu możesz dodać osobny matcher. [Dokumentacja reverse_proxy Caddy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
 - **Traefik**. Skieruj router HTTPS do prywatnej usługi i ustaw port usługi na `SMS_GATEWAY_PORT`. W razie ograniczeń dostępu utwórz osobny router dla `/admin`. [Dokumentacja usług HTTP Traefik](https://doc.traefik.io/traefik/reference/routing-configuration/http/load-balancing/service/)
+
+## Sprawdzenie konfiguracji przy błędzie startu
+
+Jeśli kontener zatrzymuje się podczas walidacji konfiguracji, jego log podaje klucz ustawienia do poprawienia. Możesz wykonać tę samą walidację po zbudowaniu obrazu w zadaniu jednorazowym, bez uruchamiania serwera lub migracji.
+
+```bash
+docker compose build gateway
+docker compose run --rm --no-deps gateway --check-config
+```
+
+Wynik dotyczy wartości odczytanych przez aplikację. Dostęp do bazy sprawdzisz przez `/health/ready` po starcie.
 
 ## Kopie i odtworzenie
 
