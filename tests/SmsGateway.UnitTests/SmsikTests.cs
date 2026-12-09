@@ -64,6 +64,18 @@ public sealed class SmsikTests
             Assert.Equal(TimeSpan.FromSeconds(60), error.RetryAfter);
     }
 
+    [Theory]
+    [InlineData("+4850000000")]
+    [InlineData("+48220000000")]
+    [InlineData("+420700000000")]
+    public async Task RefusesNumbersOutsideTheDocumentedSmsikProfile(string number)
+    {
+        using var fixture = new Fixture(_ => throw new InvalidOperationException("Request must stay local."));
+        var error = await Assert.ThrowsAsync<SmsProviderException>(() =>
+            fixture.Provider.SendAsync(fixture.Settings, fixture.Payload with { Recipient = number }, TestContext.Current.CancellationToken));
+        Assert.Equal("smsik_payload_rejected", error.Code);
+    }
+
     [Fact]
     public async Task RefusesToAssignSmsikPricesToAnotherCurrency()
     {
@@ -119,8 +131,8 @@ public sealed class SmsikTests
                 AllowLiveProviders = true,
                 Smsik = new SmsikOptions
                 {
-                    ContractApproved = true, AllowedHosts = ["smsik.example.test"], RecipientPrefixes = ["+48"],
-                    MinRecipientLength = 9, MaxMessageLength = 1600
+                    ContractApproved = true, AllowedHosts = ["smsik.example.test"], RecipientPrefixes = ["+485", "+486", "+487", "+488"],
+                    RecipientLength = 12, MaxMessageLength = 1600
                 }
             };
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(

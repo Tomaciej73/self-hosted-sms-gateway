@@ -52,6 +52,6 @@ public sealed class SmsikOptions
     public bool ContractApproved { get; set; }
     public string[] AllowedHosts { get; set; } = [];
     public string[] RecipientPrefixes { get; set; } = [];
-    public int MinRecipientLength { get; set; }
+    public int RecipientLength { get; set; }
     public int MaxMessageLength { get; set; }
 }

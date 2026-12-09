@@ -44,7 +44,7 @@ public sealed class SmsikProvider(
     {
         if (!options.AllowLiveProviders)
             throw new SmsProviderException(ProviderFailureKind.Configuration, "live_sending_disabled", "Wysyłka na żywo jest wyłączona.");
-        if (!ProviderIdentity.IsE164(request.Recipient) || request.Recipient.Length < options.Smsik.MinRecipientLength ||
+        if (!ProviderIdentity.IsE164(request.Recipient) || request.Recipient.Length != options.Smsik.RecipientLength ||
             !options.Smsik.RecipientPrefixes.Any(prefix => request.Recipient.StartsWith(prefix, StringComparison.Ordinal)) ||
             request.Text.Length > options.Smsik.MaxMessageLength || string.IsNullOrWhiteSpace(request.Text) ||
             request.ExpiresAt <= clock.GetUtcNow().UtcDateTime)
