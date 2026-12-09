@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dodano budżety, limity globalne i per aplikacja, reguły odbiorców oraz weryfikację segmentów GSM-7 i UTF-16.
 - Dodano panel Blazor SSR i obsługę administratora opartą na ASP.NET Core Identity.
 - Dodano uzgadnianie statusów, ochronę webhooków i synchronizację symulowanych doręczeń.
 - Udostępniono JSON API z izolacją klientów i podzbiorem SMSGate dla KoleoWatch.

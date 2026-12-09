@@ -66,6 +66,7 @@ builder.Services.AddHttpClient(SmsikProvider.ClientName, (services, client) =>
 builder.Services.AddSingleton<SmsProviderRegistry>();
 builder.Services.AddSingleton<SmsProviderResolver>();
 builder.Services.AddScoped<SmsQueue>();
+builder.Services.AddScoped<QuotaService>();
 builder.Services.AddScoped<SmsDispatcher>();
 builder.Services.AddScoped<DeliveryReconciler>();
 builder.Services.AddScoped<ProviderPolling>();

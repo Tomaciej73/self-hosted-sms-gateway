@@ -11,7 +11,7 @@ namespace SmsGateway.Infrastructure.Queue;
 
 public sealed class SmsQueue(
     GatewayDbContext db, GatewayOptions options, SmsProviderRegistry registry,
-    SmsProviderResolver resolver, TimeProvider clock)
+    SmsProviderResolver resolver, QuotaService quota, TimeProvider clock)
 {
     public async Task<QueueReceipt> EnqueueAsync(
         SubmitSms request, CancellationToken cancellationToken, AdminSubmission? adminSubmission = null)
@@ -49,6 +49,8 @@ public sealed class SmsQueue(
         var candidates = adminSubmission is null ? providers : providers.Where(x => x.Id == adminSubmission.ProviderId);
         var provider = resolver.Resolve(candidates, settings.DryRun) ??
             throw new GatewayException(GatewayError.Unavailable, "provider_unavailable", "Brak skonfigurowanego dostawcy.");
+        if (quota.CheckRoute(provider, settings, request.Recipient!) is { } routeError)
+            throw routeError;
         if (await db.SmsMessages.CountAsync(message => message.ExpiresAt > now &&
                 (message.Status == SmsStatus.Pending || message.Status == SmsStatus.RetryScheduled ||
                  message.Status == SmsStatus.Processing), cancellationToken) >= settings.MaxQueueSize)
@@ -62,12 +64,14 @@ public sealed class SmsQueue(
             IdempotencyKey = request.Key!, PayloadHash = fingerprint, Recipient = request.Recipient,
             RecipientFingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(request.Recipient!))),
             Message = messageText, Encoding = estimate.Encoding, EstimatedSegmentCount = estimate.Count,
-            EstimatedCostMinorUnits = checked(provider.SegmentPriceMinorUnits * estimate.Count),
+            EstimatedCostMinorUnits = EstimateCost(provider, estimate.Count),
             Currency = provider.Currency, ProviderId = provider.Id, CreatedAt = now, ExpiresAt = expires,
             ScheduledAt = scheduled, NextRetryAt = scheduled, AccountingAt = scheduled,
             CountsTowardQuota = true, IsSimulated = settings.DryRun
         };
 
+        if (await quota.CheckAsync(message, scheduled, message.EstimatedCostMinorUnits, cancellationToken) is { } quotaError)
+            throw quotaError;
         db.SmsMessages.Add(message);
         QueueTransitions.Change(db, message, SmsStatus.Pending, "queued", now);
         if (adminSubmission is null)
@@ -122,7 +126,7 @@ public sealed class SmsQueue(
                 x.ClientApplication.Enabled && ids.Contains(x.ProviderId))
                 .OrderBy(x => x.NextRetryAt).ThenBy(x => x.Id).FirstOrDefaultAsync(cancellationToken);
             if (message is not null)
-                lease = await ClaimAsync(message, providers[message.ProviderId], now, cancellationToken);
+                lease = await PrepareClaimAsync(message, providers[message.ProviderId], settings, now, cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -175,6 +179,44 @@ public sealed class SmsQueue(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
+
+    private async Task<DispatchLease?> PrepareClaimAsync(SmsMessage message, SmsProvider provider, GatewaySettings settings,
+        DateTime now, CancellationToken cancellationToken)
+    {
+        var estimate = EstimateCost(provider, message.EstimatedSegmentCount);
+        if (estimate is { } currentPrice && message.EstimatedCostMinorUnits is { } reserved)
+            estimate = Math.Max(currentPrice, reserved);
+        var error = quota.CheckRoute(provider, settings, message.Recipient!) ??
+            await quota.CheckAsync(message, now, estimate, cancellationToken);
+        if (error is null)
+        {
+            message.AccountingAt = now;
+            message.EstimatedCostMinorUnits = estimate;
+            return await ClaimAsync(message, provider, now, cancellationToken);
+        }
+
+        message.LastErrorCode = error.Code;
+        message.LastErrorMessage = error.Message;
+        var next = now.AddSeconds(settings.RetryBaseSeconds);
+        if (error.Kind == GatewayError.Validation)
+        {
+            message.CountsTowardQuota = false;
+            message.NextRetryAt = null;
+            QueueTransitions.Change(db, message, SmsStatus.Failed, error.Code, now);
+        }
+        else if (next >= message.ExpiresAt)
+            Expire(message, now);
+        else
+        {
+            message.NextRetryAt = next;
+            QueueTransitions.Change(db, message, SmsStatus.RetryScheduled, error.Code, now);
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        return null;
+    }
+
+    private static long? EstimateCost(SmsProvider provider, int segments) =>
+        provider.SegmentPriceMinorUnits is { } price && price <= long.MaxValue / segments ? price * segments : null;
 
     private async Task<DispatchLease> ClaimAsync(SmsMessage message, SmsProvider provider, DateTime now, CancellationToken cancellationToken)
     {
