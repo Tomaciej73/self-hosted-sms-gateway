@@ -11,7 +11,7 @@ public sealed class ProviderTests
     public async Task MockIsDeterministicAndReportsOnlySupportedCapabilities()
     {
         var ct = TestContext.Current.CancellationToken;
-        ISmsProvider provider = new MockSmsProvider(TimeProvider.System);
+        ISmsProvider provider = new MockSmsProvider(TimeProvider.System, new());
         var settings = new SmsProvider { SegmentPriceMinorUnits = 2 };
         var request = new SmsProviderSendRequest(Guid.NewGuid(), Guid.NewGuid(), "+12025550123", "Example", 2,
             DateTime.UtcNow.AddMinutes(1));
@@ -30,7 +30,7 @@ public sealed class ProviderTests
     [Fact]
     public void ResolverUsesPriorityAndSeparatesSimulation()
     {
-        var mock = new MockSmsProvider(TimeProvider.System);
+        var mock = new MockSmsProvider(TimeProvider.System, new());
         var disabled = new SmsProvider { Type = mock.Type, Enabled = false, Priority = 1 };
         var lower = new SmsProvider { Type = mock.Type, Enabled = true, Priority = 20 };
         var higher = new SmsProvider { Type = mock.Type, Enabled = true, Priority = 10 };

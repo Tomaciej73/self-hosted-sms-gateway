@@ -1,4 +1,5 @@
 using System.Globalization;
+using SmsGateway.Application;
 using SmsGateway.Domain;
 
 namespace SmsGateway.Web.Admin;
@@ -22,8 +23,15 @@ public static class Display
         _ => status.ToString()
     };
 
-    public static string Cost(long? amount, string currency) =>
-        amount is { } minor ? $"{(minor / 100m).ToString("N2", Polish)} {currency}" : "Brak danych";
+    public static string Cost(long? amount, string currency, GatewayOptions options)
+    {
+        if (amount is not { } minor)
+            return "Brak danych";
+        if (currency != options.Currency)
+            return $"{minor.ToString("N0", Polish)} j. najmniejsze {currency}";
+        var amountInCurrency = minor / (decimal)Math.Pow(10, options.CurrencyMinorDigits);
+        return $"{amountInCurrency.ToString($"N{options.CurrencyMinorDigits}", Polish)} {currency}";
+    }
 
     public static string Utc(DateTime? timestamp) =>
         timestamp is { } date ? date.ToString("dd.MM.yyyy HH:mm:ss", Polish) + " UTC" : "Brak danych";

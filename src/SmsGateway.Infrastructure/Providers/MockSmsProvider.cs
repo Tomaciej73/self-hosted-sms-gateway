@@ -1,9 +1,10 @@
+using SmsGateway.Application;
 using SmsGateway.Application.Providers;
 using SmsGateway.Domain;
 
 namespace SmsGateway.Infrastructure.Providers;
 
-public sealed class MockSmsProvider(TimeProvider clock) : ISmsProvider
+public sealed class MockSmsProvider(TimeProvider clock, GatewayOptions options) : ISmsProvider
 {
     public string Type => "mock";
     public bool IsSimulation => true;
@@ -13,13 +14,15 @@ public sealed class MockSmsProvider(TimeProvider clock) : ISmsProvider
 
     public string? ConfigurationProblem(SmsProvider provider) => null;
 
-    public Task<SmsProviderSendResult> SendAsync(
+    public async Task<SmsProviderSendResult> SendAsync(
         SmsProvider provider, SmsProviderSendRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(new SmsProviderSendResult(
+        if (options.MockSendDelayMilliseconds > 0)
+            await Task.Delay(TimeSpan.FromMilliseconds(options.MockSendDelayMilliseconds), clock, cancellationToken);
+        return new SmsProviderSendResult(
             $"mock-{request.MessageId:N}", SmsStatus.Accepted, request.EstimatedSegments,
-            checked(provider.SegmentPriceMinorUnits * request.EstimatedSegments)));
+            checked(provider.SegmentPriceMinorUnits * request.EstimatedSegments));
     }
 
     public Task<ProviderStatusPage> GetStatusAsync(

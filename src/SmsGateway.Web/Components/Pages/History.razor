@@ -5,6 +5,7 @@
 @inject AdminQueries Queries
 @inject GatewayDbContext Db
 @inject AdminFilters Filters
+@inject GatewayOptions Options
 
 <PageTitle>Historia SMS - SMS Gateway</PageTitle>
 <h1>Historia SMS</h1>
@@ -42,7 +43,7 @@
                 {
                     <tr><td>@Display.Utc(row.CreatedAt)</td><td>@row.ClientApplication.Name</td><td>@(row.Recipient ?? "Usunięto")</td>
                         <td class="truncate">@row.Message</td><td>@row.Provider.Name</td><td>@Display.Status(row.Status)</td>
-                        <td>@Display.Cost(row.ActualCostMinorUnits, row.Currency)</td><td>@(row.ActualSegmentCount?.ToString() ?? $"≈ {row.EstimatedSegmentCount}")</td>
+                        <td>@Display.Cost(row.ActualCostMinorUnits, row.Currency, Options)</td><td>@(row.ActualSegmentCount?.ToString() ?? $"≈ {row.EstimatedSegmentCount}")</td>
                         <td>@row.AttemptCount</td><td><a href="@($"/admin/messages/{row.Id}")"><code>@row.Id</code></a></td></tr>
                 }
                 </tbody>

@@ -20,6 +20,9 @@ public sealed class SmsikProvider(
     {
         if (!options.Smsik.ContractApproved)
             return "smsik_contract_not_approved";
+        // The confirmed SMSIK profile reports prices in Polish grosze.
+        if (provider.Currency != "PLN")
+            return "smsik_currency_mismatch";
         if (!IsAllowedBaseUrl(provider.BaseUrl, options.Smsik.AllowedHosts))
             return "smsik_base_url_rejected";
         if (!ProviderIdentity.IsCredentialReference(provider.CredentialReference) ||

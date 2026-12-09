@@ -15,7 +15,8 @@ Ostatnia aktualizacja: 9 grudnia 2026 r.
 - [x] Etap 10. Uwierzytelnienie i CSRF, limity przed autoryzacją, zaufane proxy, ochronne nagłówki, klucz HMAC oraz retencja automatyczna i ręczna. Testy 51/51, w tym retencja z zachowaniem idempotencji i symulacja reverse proxy.
 - [x] Etap 11. Obrazy linux/amd64 i linux/arm64 zbudowane i potwierdzone metadanymi. Compose w WSL/AMD64 przeszedł migrację, bootstrap non-root, gotowość, odtworzenie kontenera, backup i restore. Testy .NET 52/52 także sprawdzają WAL i bezpieczeństwo odtworzenia. Uruchomienie na sprzęcie ARM64 pozostaje do weryfikacji.
 - [x] Etap 13. Ponowny bezpieczny pull KoleoWatch na main. Rzeczywisty klient TypeScript z ea9d1b0 przeszedł test HTTPS na Mock. Sekwencja 202, 409, GET 200 i jedno doręczenie. Zachowano istniejące zmienne KoleoWatch. Środowisko testowe zostało usunięte.
-- [ ] Następny krok: etap 14, końcowa regresja i pokrycie brakujących scenariuszy.
+- [x] Etap 14. Release 57/57, sprawdzenie zależności NuGet oraz pełne próby Compose na AMD64. Przerwanie kontenera w trakcie wysyłki Mock skończyło się jednym doręczeniem i dwiema próbami. Chromium potwierdził panel w dwóch szerokościach, motywy oraz wylogowanie. Ponownie zbudowano oba obrazy.
+- [ ] Następny krok: etap 15, końcowy README, instrukcje i raport.
 - [ ] Odbiór SMSIK. Administrator dostarcza schematy odpowiedzi statusu, salda i użycia oraz dokumentację webhooków i okna idempotencji. Kontrolowana rzeczywista wysyłka wymaga jego zgody.
 
 Środowisko produkcyjne pozostaje poza zakresem prac lokalnych.

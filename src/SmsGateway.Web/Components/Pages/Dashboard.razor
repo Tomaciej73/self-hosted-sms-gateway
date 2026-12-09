@@ -18,10 +18,10 @@
         <article class="card"><span>Nieudane</span><strong>@Count(SmsStatus.Failed)</strong></article>
         <article class="card"><span>Nieznany wynik</span><strong>@Count(SmsStatus.Unknown)</strong></article>
         <article class="card"><span>Segmenty potwierdzone</span><strong>@(view.Segments?.ToString() ?? "Brak danych")</strong></article>
-        <article class="card"><span>Koszt dzisiaj</span><strong>@Display.Cost(view.DailyCost, Options.Currency)</strong></article>
-        <article class="card"><span>Koszt w miesiącu</span><strong>@Display.Cost(view.MonthlyCost, Options.Currency)</strong></article>
-        <article class="card"><span>Rezerwacja / budżet miesięczny</span><strong>@Display.Cost(view.ReservedCost, Options.Currency)</strong>
-            <span>@Display.Cost(view.Policy.MonthlyBudgetMinorUnits, Options.Currency)</span></article>
+        <article class="card"><span>Koszt dzisiaj</span><strong>@Display.Cost(view.DailyCost, Options.Currency, Options)</strong></article>
+        <article class="card"><span>Koszt w miesiącu</span><strong>@Display.Cost(view.MonthlyCost, Options.Currency, Options)</strong></article>
+        <article class="card"><span>Rezerwacja / budżet miesięczny</span><strong>@Display.Cost(view.ReservedCost, Options.Currency, Options)</strong>
+            <span>@Display.Cost(view.Policy.MonthlyBudgetMinorUnits, Options.Currency, Options)</span></article>
     </section>
     <div class="two-col">
         <section class="card">
@@ -56,7 +56,7 @@
             {
                 var ready = Registry.Find(provider.Type)?.ConfigurationProblem(provider) is null && Registry.Find(provider.Type) is not null;
                 <tr><td>@provider.Name</td><td>@(!provider.Enabled ? "Wyłączony" : ready ? "Skonfigurowany" : "Wymaga konfiguracji")</td>
-                    <td>@Display.Cost(provider.BalanceMinorUnits, provider.Currency)</td><td>@Display.Utc(provider.BalanceCheckedAt)</td></tr>
+                    <td>@Display.Cost(provider.BalanceMinorUnits, provider.Currency, Options)</td><td>@Display.Utc(provider.BalanceCheckedAt)</td></tr>
             }</tbody></table>
         </div>
     </section>

@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Components.Routing
 
 <header class="topbar">
     <div class="frame bar">
@@ -26,12 +27,12 @@
     <AuthorizeView Roles="@AdminAuthentication.Role">
         <Authorized>
             <nav aria-label="Panel administracyjny" class="menu">
-                <a href="/admin">Przegląd</a>
-                <a href="/admin/messages">Historia SMS</a>
-                <a href="/admin/applications">Aplikacje</a>
-                <a href="/admin/providers">Dostawcy</a>
-                <a href="/admin/settings">Ustawienia</a>
-                <a href="/admin/audit">Dziennik audytowy</a>
+                <NavLink href="/admin" Match="NavLinkMatch.All">Przegląd</NavLink>
+                <NavLink href="/admin/messages">Historia SMS</NavLink>
+                <NavLink href="/admin/applications">Aplikacje</NavLink>
+                <NavLink href="/admin/providers">Dostawcy</NavLink>
+                <NavLink href="/admin/settings">Ustawienia</NavLink>
+                <NavLink href="/admin/audit">Dziennik audytowy</NavLink>
             </nav>
         </Authorized>
     </AuthorizeView>

@@ -1,5 +1,5 @@
 #requires -Version 7.4
-param([Parameter(Mandatory)][string]$KoleoWatchRoot)
+param([Parameter(Mandatory)][string]$KoleoWatchRoot, [switch]$BrowserCheck)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
@@ -97,6 +97,10 @@ try {
     $env:GATEWAY_TEST_URL = $url
     & $node --experimental-transform-types (Join-Path $PSScriptRoot 'smoke.mjs')
     if ($LASTEXITCODE -ne 0) { throw 'KoleoWatch fixture failed.' }
+    if ($BrowserCheck) {
+        & $node (Join-Path $PSScriptRoot 'panel.mjs')
+        if ($LASTEXITCODE -ne 0) { throw 'Browser fixture failed.' }
+    }
 }
 finally {
     if ($process -and !$process.HasExited) {

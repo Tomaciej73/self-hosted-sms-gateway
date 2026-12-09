@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = AdminAuthentication.Policy)]
 @inject GatewayDbContext Db
 @inject SmsProviderRegistry Registry
+@inject GatewayOptions Options
 
 <PageTitle>Dostawcy - SMS Gateway</PageTitle>
 <h1>Dostawcy SMS</h1>
@@ -20,7 +21,7 @@
         <dl class="details">
             <dt>Typ</dt><dd>@provider.Type</dd>
             <dt>Konfiguracja</dt><dd>@(issue is null ? "Gotowa" : issue)</dd>
-            <dt>Saldo</dt><dd>@Display.Cost(provider.BalanceMinorUnits, provider.Currency)</dd>
+            <dt>Saldo</dt><dd>@Display.Cost(provider.BalanceMinorUnits, provider.Currency, Options)</dd>
             <dt>Ostatni odczyt</dt><dd>@Display.Utc(provider.BalanceCheckedAt)</dd>
         </dl>
         @if (adapter?.Capabilities.HasFlag(SmsProviderCapabilities.Health) == true)

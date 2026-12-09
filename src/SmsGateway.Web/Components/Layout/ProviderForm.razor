@@ -18,7 +18,7 @@
     <label>Adres HTTPS<input name="baseUrl" value="@Provider.BaseUrl" maxlength="512" placeholder="Adres z dokumentacji dostawcy" /></label>
     <label>Nazwa konfiguracji klucza<input name="credentialReference" value="@Provider.CredentialReference" maxlength="64" /></label>
     <label>Priorytet<input name="priority" type="number" value="@Provider.Priority" required /></label>
-    <label>Cena graniczna segmentu w gr<input name="segmentPrice" type="number" min="0" value="@Provider.SegmentPriceMinorUnits" /></label>
+    <label>Cena graniczna segmentu w najmniejszej jednostce @Options.Currency<input name="segmentPrice" type="number" min="0" value="@Provider.SegmentPriceMinorUnits" /></label>
     <label class="check"><input type="checkbox" name="enabled" checked="@Provider.Enabled" /> Dostawca aktywny</label>
     <button type="submit">Zapisz dostawcę</button>
 </form>

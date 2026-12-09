@@ -14,6 +14,8 @@ public sealed class GatewayOptions
     public bool WorkerEnabled { get; set; }
     public bool AllowLiveProviders { get; set; }
     public string Currency { get; set; } = "";
+    public int CurrencyMinorDigits { get; set; }
+    public int MockSendDelayMilliseconds { get; set; }
     public int WorkerPollSeconds { get; set; }
     public int LeaseSeconds { get; set; }
     public int ProviderTimeoutSeconds { get; set; }

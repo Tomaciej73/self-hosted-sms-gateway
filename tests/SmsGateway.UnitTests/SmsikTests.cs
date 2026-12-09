@@ -65,6 +65,16 @@ public sealed class SmsikTests
     }
 
     [Fact]
+    public async Task RefusesToAssignSmsikPricesToAnotherCurrency()
+    {
+        using var fixture = new Fixture(_ => throw new InvalidOperationException("Request must stay local."));
+        fixture.Settings.Currency = "EUR";
+        var error = await Assert.ThrowsAsync<SmsProviderException>(() =>
+            fixture.Provider.SendAsync(fixture.Settings, fixture.Payload, TestContext.Current.CancellationToken));
+        Assert.Equal("smsik_currency_mismatch", error.Code);
+    }
+
+    [Fact]
     public async Task TimeoutIsAmbiguousAndNeverAutomaticallyRetriedByTheAdapter()
     {
         using var fixture = new Fixture(_ => throw new TaskCanceledException());
@@ -96,7 +106,7 @@ public sealed class SmsikTests
         public SmsikProvider Provider { get; }
         public SmsProvider Settings { get; } = new()
         {
-            BaseUrl = "https://smsik.example.test/api/v1", CredentialReference = "fixture"
+            BaseUrl = "https://smsik.example.test/api/v1", CredentialReference = "fixture", Currency = "PLN"
         };
         public SmsProviderSendRequest Payload { get; } = new(Guid.NewGuid(), Guid.NewGuid(), "+48500000000", "Test",
             1, DateTime.UtcNow.AddMinutes(2));

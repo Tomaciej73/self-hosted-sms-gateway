@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Rozbudowano test awarii kontenera, webhooków, przełącznika wysyłki i panelu oraz zweryfikowano rozliczenia walutowe.
 - Zweryfikowano integrację rzeczywistego klienta KoleoWatch po HTTPS z bramką Mock i opisano konfigurację.
 - Dodano konfigurację trwałych wolumenów, plików sekretów i kopii SQLite z odtworzeniem w trybie wstrzymanej wysyłki.
 - Dodano retencję historii, ochronę danych wyszukiwania, nagłówki bezpieczeństwa i konfigurację zaufanych proxy.

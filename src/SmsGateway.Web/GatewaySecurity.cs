@@ -89,7 +89,9 @@ public static class GatewaySecurity
             options.AdminLockoutMinutes, options.AdminFailedAttempts, options.AdminMinimumPasswordLength,
             options.LastUsedWriteIntervalSeconds }.Any(value => value <= 0) ||
             options.LeaseSeconds <= options.ProviderTimeoutSeconds || options.WebhookClockSkewSeconds < 0 ||
+            options.MockSendDelayMilliseconds < 0 || options.MockSendDelayMilliseconds >= options.LeaseSeconds * 1000L ||
             options.Currency.Length != 3 || !options.Currency.All(char.IsAsciiLetterUpper) ||
+            options.CurrencyMinorDigits is < 0 or > 6 ||
             options.TrustedProxies.Any(address => !IPAddress.TryParse(address, out _)) ||
             string.IsNullOrWhiteSpace(options.DataDirectory) || string.IsNullOrWhiteSpace(options.KeyDirectory) ||
             string.IsNullOrWhiteSpace(options.BackupDirectory))

@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = AdminAuthentication.Policy)]
 @inject GatewayDbContext Db
 @inject NavigationManager Navigation
+@inject GatewayOptions Options
 
 <PageTitle>Szczegóły SMS - SMS Gateway</PageTitle>
 <a href="/admin/messages">← Historia SMS</a>
@@ -16,7 +17,7 @@
             <dt>Dostawca</dt><dd>@row.Provider.Name</dd>
             <dt>ID dostawcy</dt><dd>@(row.ProviderMessageId ?? "Brak danych")</dd>
             <dt>Status</dt><dd>@Display.Status(row.Status)</dd>
-            <dt>Koszt</dt><dd>@Display.Cost(row.ActualCostMinorUnits, row.Currency)</dd>
+            <dt>Koszt</dt><dd>@Display.Cost(row.ActualCostMinorUnits, row.Currency, Options)</dd>
             <dt>Utworzono</dt><dd>@Display.Utc(row.CreatedAt)</dd>
             <dt>Przyjęto u dostawcy</dt><dd>@Display.Utc(row.AcceptedAt)</dd>
             <dt>Wysłano</dt><dd>@Display.Utc(row.SentAt)</dd>

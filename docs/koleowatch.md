@@ -31,3 +31,5 @@ Z katalogu bramki uruchom skrypt w PowerShell 7 z .NET 10 i Node.js 24. Podaj ś
 ```
 
 Skrypt tworzy tymczasową bazę, konto i certyfikat lokalnego HTTPS. Ładuje rzeczywisty plik `web/app/services/sms_gateway_service.ts` z checkoutu i wykonuje dwa zgłoszenia z tym samym identyfikatorem. Sprawdza sekwencję 202, 409 i GET 200, jeden wpis w bazie oraz doręczenie przez Mock. Uruchamia tylko lokalny proces i usuwa jego pliki tymczasowe. [Node.js 24, ładowanie modułów](https://nodejs.org/docs/latest-v24.x/api/module.html#moduleregisterhooksoptions)
+
+Dodaj `-BrowserCheck`, aby uruchomić test panelu w Chromium z Playwright zainstalowanym w checkoutcie KoleoWatch. Test przechodzi przez sześć widoków, sprawdza szerokości 390 i 1440 px, utrwalenie jasnego i ciemnego motywu oraz wylogowanie.

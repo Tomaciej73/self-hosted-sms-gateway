@@ -71,3 +71,14 @@ Odtworzenie wyłącza wysyłkę. Zlecenia rzeczywiste, które w kopii nadal ocze
 ## Aktualizacja
 
 Złóż kopię danych i kluczy. Zbuduj nową wersję z wybranego tagu albo pobierz przypięty obraz. Zatrzymaj bramkę, wykonaj `--migrate-only` zadaniem jednorazowym i uruchom Compose z kontrolą gotowości. Sprawdź logowanie, historię oraz wysyłkę na Mock w środowisku testowym. W przypadku cofania zmiany bazy użyj odpowiadającej wersji obrazu i kopii. Pozostaw poprzedni plik bazy do czasu weryfikacji.
+
+## Próby w Dockerze
+
+Przekaż tag zbudowanego obrazu testowego jako `QA_IMAGE`. Testy uruchamiają oddzielne projekty Compose z tymczasowymi wolumenami, które usuwają po zakończeniu.
+
+```bash
+bash tests/deployment/compose-smoke.sh "$QA_IMAGE"
+python3 tests/deployment/crash-recovery.py "$QA_IMAGE"
+```
+
+Druga próba zatrzymuje testowy kontener w trakcie pracy Mock, ponownie go uruchamia i sprawdza jedno doręczenie, dwie próby oraz zachowanie idempotencji. Opóźnienie Mock konfiguruje `Gateway:MockSendDelayMilliseconds`.
