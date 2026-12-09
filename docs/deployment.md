@@ -4,7 +4,9 @@
 
 Skopiuj `.env.example` do lokalnego `.env`. Ustaw adres nasłuchu, port hosta, nazwę projektu Compose i katalog plików sekretów. Program odczytuje także konfigurację .NET przez zmienne `Gateway__...`. Ustawienia wysyłki i limity z `Gateway:Defaults` oraz `Gateway:GlobalPolicy` inicjalizują pustą bazę. Późniejsze zmiany tych ustawień wprowadza się w panelu. Obraz działa jako użytkownik bez roota i przechowuje bazę, klucze i kopie w trzech wolumenach.
 
-Do lokalnej symulacji na loopback ustaw `SMS_GATEWAY_ENVIRONMENT=Development` i zostaw wyłączone `SMS_GATEWAY_ALLOW_LIVE_PROVIDERS` oraz `SMS_GATEWAY_SMSIK_CONTRACT_APPROVED`. W produkcji ustaw `Production` i umieść bramkę za HTTPS. Użyj przypiętej wersji obrazu wskazanej w `SMS_GATEWAY_IMAGE`. Opcjonalnie zbuduj obraz dla własnej architektury. [Dokumentacja wieloplatformowych buildów Docker](https://docs.docker.com/build/building/multi-platform/)
+Do lokalnej symulacji na loopback ustaw `SMS_GATEWAY_ENVIRONMENT=Development` i zostaw wyłączone `SMS_GATEWAY_ALLOW_LIVE_PROVIDERS` oraz `SMS_GATEWAY_SMSIK_CONTRACT_APPROVED`. W produkcji ustaw `Production` i umieść bramkę za HTTPS.
+
+Compose buduje bramkę na hoście z bieżącego checkoutu. `SMS_GATEWAY_IMAGE` ustawia lokalny tag gotowego obrazu, a `pull_policy: never` wyłącza jego pobieranie z rejestru. Podczas kompilacji Docker może pobrać publiczne obrazy bazowe .NET wskazane w `SMS_GATEWAY_SDK_IMAGE` i `SMS_GATEWAY_RUNTIME_IMAGE`. Lokalny build i start nie wymagają konta Docker Hub. [Dokumentacja budowania obrazów w Compose](https://docs.docker.com/reference/compose-file/build/#using-build-and-image)
 
 ```bash
 docker compose build gateway
@@ -70,7 +72,7 @@ Odtworzenie wyłącza wysyłkę. Zlecenia rzeczywiste, które w kopii nadal ocze
 
 ## Aktualizacja
 
-Złóż kopię danych i kluczy. Zbuduj nową wersję z wybranego tagu albo pobierz przypięty obraz. Zatrzymaj bramkę, wykonaj `--migrate-only` zadaniem jednorazowym i uruchom Compose z kontrolą gotowości. Sprawdź logowanie, historię oraz wysyłkę na Mock w środowisku testowym. W przypadku cofania zmiany bazy użyj odpowiadającej wersji obrazu i kopii. Pozostaw poprzedni plik bazy do czasu weryfikacji.
+Wykonaj kopię danych i kluczy. Zaktualizuj checkout do wybranej wersji kodu i zbuduj obraz lokalnie przez `docker compose build gateway`. Zatrzymaj bramkę, wykonaj `--migrate-only` zadaniem jednorazowym i uruchom Compose z kontrolą gotowości. Sprawdź logowanie, historię oraz wysyłkę na Mock w środowisku testowym. W przypadku cofania zmiany bazy użyj odpowiadającej wersji obrazu i kopii. Pozostaw poprzedni plik bazy do czasu weryfikacji.
 
 ## Próby w Dockerze
 

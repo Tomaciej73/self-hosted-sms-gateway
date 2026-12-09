@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Compose buduje obraz bramki lokalnie i pomija próbę jego pobrania z rejestru.
 - Uzupełniono instrukcję wdrożenia, przykłady REST i raport odbioru. Doprecyzowano walidację polskich numerów komórkowych SMSIK.
 - Rozbudowano test awarii kontenera, webhooków, przełącznika wysyłki i panelu oraz zweryfikowano rozliczenia walutowe.
 - Zweryfikowano integrację rzeczywistego klienta KoleoWatch po HTTPS z bramką Mock i opisano konfigurację.

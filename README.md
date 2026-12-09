@@ -7,7 +7,7 @@ Bramka jest modularnym monolitem ASP.NET Core na .NET 10 LTS. EF Core zapisuje d
 ## Szybki start na Mock
 
 1. Skopiuj `.env.example` do `.env`. Do testu lokalnego ustaw `SMS_GATEWAY_ENVIRONMENT=Development` i zachowaj nasłuch na loopback.
-2. Uruchom Compose i utwórz administratora za pomocą plików sekretów. [Instrukcja uruchomienia](docs/deployment.md)
+2. Uruchom `docker compose up -d --build --wait gateway`, aby zbudować obraz lokalnie i wystartować bramkę. Utwórz administratora za pomocą plików sekretów. [Instrukcja uruchomienia](docs/deployment.md)
 3. Otwórz `/admin/login`. W **Ustawieniach** włącz wysyłkę, pozostawiając tryb symulacji. W **Aplikacjach** dodaj klienta i wygeneruj klucz.
 4. Wyślij próbkę przez panel albo REST i sprawdź status w historii wiadomości. [Przykłady cURL, Node.js, C# i Python](docs/examples.md)
 

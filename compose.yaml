@@ -1,6 +1,7 @@
 services:
   gateway:
     image: ${SMS_GATEWAY_IMAGE:-sms-gateway:local}
+    pull_policy: never
     build:
       context: .
       args:

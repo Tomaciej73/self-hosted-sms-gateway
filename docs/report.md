@@ -40,7 +40,7 @@ Skrypty odtwarzające próby są w [instrukcji Docker](deployment.md#próby-w-do
 
 | Obszar | Wymagana konfiguracja |
 | --- | --- |
-| Compose | `SMS_GATEWAY_IMAGE`, adres i port publikacji, trwałe katalogi danych i kluczy, ścieżka katalogu sekretów. |
+| Compose | Opcjonalny lokalny tag `SMS_GATEWAY_IMAGE`, adres i port publikacji, trwałe katalogi danych i kluczy, ścieżka katalogu sekretów. |
 | HTTPS | Certyfikat i domena reverse proxy oraz `SMS_GATEWAY_TRUSTED_PROXY` zgodny z adresem proxy widzianym przez kontener. |
 | Bootstrap | `Gateway__Bootstrap__UserName` oraz `Gateway__Bootstrap__Password` przekazane jednorazowo do zadania bootstrapu. |
 | Klienci | Osobny klucz z panelu dla każdej aplikacji. KoleoWatch używa prefiksu i pełnego klucza przez HTTPS. |
