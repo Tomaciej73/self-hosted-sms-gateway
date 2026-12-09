@@ -1,0 +1,268 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using SmsGateway.Application;
+using SmsGateway.Application.Providers;
+using SmsGateway.Application.Queue;
+using SmsGateway.Domain;
+using SmsGateway.Infrastructure.Persistence;
+
+namespace SmsGateway.Infrastructure.Queue;
+
+public sealed class SmsQueue(
+    GatewayDbContext db, GatewayOptions options, SmsProviderRegistry registry,
+    SmsProviderResolver resolver, TimeProvider clock)
+{
+    public async Task<QueueReceipt> EnqueueAsync(SubmitSms request, CancellationToken cancellationToken)
+    {
+        SubmissionRules.Validate(request);
+        var fingerprint = SubmissionRules.Fingerprint(request);
+        // Microsoft.Data.Sqlite opens a non-deferred write transaction by default.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var now = clock.GetUtcNow().UtcDateTime;
+        var existing = await db.SmsMessages.AsNoTracking().SingleOrDefaultAsync(message =>
+            message.ClientApplicationId == request.ClientApplicationId && message.IdempotencyKey == request.Key,
+            cancellationToken);
+        if (existing is not null)
+        {
+            if (!string.Equals(existing.PayloadHash, fingerprint, StringComparison.Ordinal))
+                throw new GatewayException(GatewayError.Conflict, "idempotency_conflict",
+                    "Ten klucz idempotencji został już użyty dla innego żądania.");
+            return new QueueReceipt(existing, true);
+        }
+
+        var settings = await db.GatewaySettings.AsNoTracking().SingleAsync(cancellationToken);
+        if (!settings.SendingEnabled)
+            throw new GatewayException(GatewayError.Unavailable, "sending_disabled", "Wysyłka jest wyłączona.");
+        if (!await db.ClientApplications.AnyAsync(x => x.Id == request.ClientApplicationId && x.Enabled, cancellationToken))
+            throw new GatewayException(GatewayError.NotFound, "application_unavailable", "Aplikacja jest niedostępna.");
+        if (request.Text!.Length > settings.MaxMessageLength)
+            throw SubmissionRules.Invalid("message_too_long", "Wiadomość jest za długa.");
+        if (request.Transliterate && !settings.AllowTransliteration)
+            throw SubmissionRules.Invalid("transliteration_disabled", "Transliteracja jest wyłączona.");
+        var (scheduled, expires) = SubmissionRules.ResolveTimes(request, settings, now);
+
+        var providers = await db.SmsProviders.AsNoTracking().ToListAsync(cancellationToken);
+        var provider = resolver.Resolve(providers, settings.DryRun) ??
+            throw new GatewayException(GatewayError.Unavailable, "provider_unavailable", "Brak skonfigurowanego dostawcy.");
+        if (await db.SmsMessages.CountAsync(message => message.ExpiresAt > now &&
+                (message.Status == SmsStatus.Pending || message.Status == SmsStatus.RetryScheduled ||
+                 message.Status == SmsStatus.Processing), cancellationToken) >= settings.MaxQueueSize)
+            throw new GatewayException(GatewayError.Unavailable, "queue_full", "Kolejka wiadomości jest pełna.");
+
+        var messageText = request.Transliterate ? SmsSegments.TransliteratePolish(request.Text) : request.Text;
+        var estimate = SmsSegments.Estimate(messageText);
+        var message = new SmsMessage
+        {
+            Id = Guid.NewGuid(), ClientApplicationId = request.ClientApplicationId,
+            IdempotencyKey = request.Key!, PayloadHash = fingerprint, Recipient = request.Recipient,
+            RecipientFingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(request.Recipient!))),
+            Message = messageText, Encoding = estimate.Encoding, EstimatedSegmentCount = estimate.Count,
+            EstimatedCostMinorUnits = checked(provider.SegmentPriceMinorUnits * estimate.Count),
+            Currency = provider.Currency, ProviderId = provider.Id, CreatedAt = now, ExpiresAt = expires,
+            ScheduledAt = scheduled, NextRetryAt = scheduled, AccountingAt = scheduled,
+            CountsTowardQuota = true, IsSimulated = settings.DryRun
+        };
+
+        db.SmsMessages.Add(message);
+        QueueTransitions.Change(db, message, SmsStatus.Pending, "queued", now);
+        QueueTransitions.Audit(db, "application", request.ClientApplicationId.ToString(), "message_queued", "message", message.Id.ToString(), now);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new QueueReceipt(message, false);
+    }
+
+    public async Task<SmsMessage> CancelAsync(Guid applicationId, Guid id, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var message = await db.SmsMessages.SingleOrDefaultAsync(x => x.Id == id && x.ClientApplicationId == applicationId,
+            cancellationToken) ?? throw new GatewayException(GatewayError.NotFound, "message_not_found", "Wiadomość nie istnieje.");
+        if (message.Status is not (SmsStatus.Pending or SmsStatus.RetryScheduled))
+            throw new GatewayException(GatewayError.Conflict, "cannot_cancel", "Wiadomości nie można już anulować.");
+        var now = clock.GetUtcNow().UtcDateTime;
+        message.CountsTowardQuota = false;
+        message.NextRetryAt = null;
+        QueueTransitions.Change(db, message, SmsStatus.Cancelled, "cancelled_by_client", now);
+        QueueTransitions.Audit(db, "application", applicationId.ToString(), "message_cancelled", "message", id.ToString(), now);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return message;
+    }
+
+    public async Task<DispatchLease?> TryClaimAsync(CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var settings = await db.GatewaySettings.AsNoTracking().SingleAsync(cancellationToken);
+        await RecoverExpiredLeasesAsync(settings, now, cancellationToken);
+
+        var expired = await db.SmsMessages.Where(x =>
+            (x.Status == SmsStatus.Pending || x.Status == SmsStatus.RetryScheduled) && x.ExpiresAt <= now)
+            .OrderBy(x => x.ExpiresAt).Take(options.BatchSize).ToListAsync(cancellationToken);
+        foreach (var row in expired)
+            Expire(row, now);
+        await db.SaveChangesAsync(cancellationToken);
+
+        DispatchLease? lease = null;
+        if (settings.SendingEnabled)
+        {
+            var providers = (await db.SmsProviders.AsNoTracking().ToListAsync(cancellationToken))
+                .Where(provider => resolver.Eligible(provider, settings.DryRun)).ToDictionary(provider => provider.Id);
+            var ids = providers.Keys.ToArray();
+            var message = await db.SmsMessages.Where(x =>
+                (x.Status == SmsStatus.Pending || x.Status == SmsStatus.RetryScheduled) &&
+                x.NextRetryAt <= now && x.ExpiresAt > now && x.IsSimulated == settings.DryRun &&
+                x.ClientApplication.Enabled && ids.Contains(x.ProviderId))
+                .OrderBy(x => x.NextRetryAt).ThenBy(x => x.Id).FirstOrDefaultAsync(cancellationToken);
+            if (message is not null)
+                lease = await ClaimAsync(message, providers[message.ProviderId], now, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return lease;
+    }
+
+    public async Task CompleteAsync(
+        DispatchLease lease, SmsProviderSendResult? receipt, SmsProviderException? failure,
+        CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var message = await db.SmsMessages.SingleOrDefaultAsync(x => x.Id == lease.MessageId &&
+            x.Status == SmsStatus.Processing && x.LeaseToken == lease.Token, cancellationToken);
+        if (message is null)
+            return;
+
+        var attempt = await FindAttemptAsync(message, cancellationToken);
+        message.LeaseToken = null;
+        message.LeaseUntil = null;
+        message.LastErrorCode = failure?.Code;
+        message.LastErrorMessage = failure?.Message;
+        attempt.ErrorCode = failure?.Code;
+        attempt.ErrorMessage = failure?.Message;
+        attempt.HttpStatusCode = receipt?.HttpStatusCode ?? failure?.HttpStatusCode;
+        FinishAttempt(attempt, now);
+
+        if (receipt is { Status: SmsStatus.Accepted or SmsStatus.Sent or SmsStatus.Delivered } &&
+            !string.IsNullOrWhiteSpace(receipt.ProviderMessageId) && receipt.ProviderMessageId.Length <= 128 &&
+            receipt.SegmentCount is not <= 0 && receipt.CostMinorUnits is not < 0)
+        {
+            attempt.Outcome = AttemptOutcome.Accepted;
+            message.ProviderMessageId = receipt.ProviderMessageId;
+            message.ActualCostMinorUnits = receipt.CostMinorUnits;
+            message.ActualSegmentCount = receipt.SegmentCount;
+            message.AcceptedAt = now;
+            if (receipt.Status == SmsStatus.Sent)
+                message.SentAt = now;
+            if (receipt.Status == SmsStatus.Delivered)
+                message.DeliveredAt = now;
+            QueueTransitions.Change(db, message, receipt.Status, "provider_acknowledged", now);
+        }
+        else
+        {
+            await RecordFailureAsync(message, attempt, failure, now, cancellationToken);
+            QueueTransitions.Audit(db, "worker", "queue", "provider_error", "message", message.Id.ToString(), now,
+                message.LastErrorCode);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private async Task<DispatchLease> ClaimAsync(SmsMessage message, SmsProvider provider, DateTime now, CancellationToken cancellationToken)
+    {
+        var token = Guid.NewGuid();
+        message.LeaseToken = token;
+        message.LeaseUntil = now.AddSeconds(options.LeaseSeconds);
+        message.NextRetryAt = null;
+        message.AttemptCount++;
+        db.SmsDeliveryAttempts.Add(new SmsDeliveryAttempt
+        {
+            SmsMessageId = message.Id, ProviderId = message.ProviderId, AttemptNumber = message.AttemptCount,
+            StartedAt = now, Outcome = AttemptOutcome.Processing
+        });
+        QueueTransitions.Change(db, message, SmsStatus.Processing, "leased", now);
+        await db.SaveChangesAsync(cancellationToken);
+        return new DispatchLease(message.Id, token, provider, new(
+            message.ClientApplicationId, message.Id, message.Recipient!, message.Message!,
+            message.EstimatedSegmentCount, message.ExpiresAt));
+    }
+
+    private async Task RecoverExpiredLeasesAsync(GatewaySettings settings, DateTime now, CancellationToken cancellationToken)
+    {
+        var abandoned = await db.SmsMessages.Where(x => x.Status == SmsStatus.Processing && x.LeaseUntil <= now)
+            .Include(x => x.Provider).OrderBy(x => x.LeaseUntil).Take(options.BatchSize).ToListAsync(cancellationToken);
+        foreach (var message in abandoned)
+        {
+            var attempt = await FindAttemptAsync(message, cancellationToken);
+            FinishAttempt(attempt, now);
+            attempt.Outcome = AttemptOutcome.Unknown;
+            attempt.ErrorCode = message.LastErrorCode = "lease_expired";
+            attempt.ErrorMessage = message.LastErrorMessage = "Proces zakończył się przed potwierdzeniem wyniku.";
+            message.LeaseToken = null;
+            message.LeaseUntil = null;
+            var implementation = registry.Find(message.Provider.Type);
+            if (message.IsSimulated && implementation?.Capabilities.HasFlag(SmsProviderCapabilities.SafeAmbiguousRetry) == true &&
+                message.ExpiresAt > now && message.AttemptCount < settings.MaxAttempts)
+            {
+                message.NextRetryAt = now;
+                QueueTransitions.Change(db, message, SmsStatus.RetryScheduled, "recover_simulation", now);
+            }
+            else
+                QueueTransitions.Change(db, message, SmsStatus.Unknown, "lease_expired", now);
+        }
+    }
+
+    private async Task RecordFailureAsync(
+        SmsMessage message, SmsDeliveryAttempt attempt, SmsProviderException? failure, DateTime now, CancellationToken cancellationToken)
+    {
+        if (failure is null || failure.Kind == ProviderFailureKind.Unknown)
+        {
+            attempt.Outcome = AttemptOutcome.Unknown;
+            message.LastErrorCode ??= "unknown_outcome";
+            message.LastErrorMessage ??= "Dostawca nie potwierdził wyniku.";
+            attempt.ErrorCode ??= message.LastErrorCode;
+            attempt.ErrorMessage ??= message.LastErrorMessage;
+            QueueTransitions.Change(db, message, SmsStatus.Unknown, message.LastErrorCode, now);
+            return;
+        }
+
+        attempt.Outcome = failure.CanRetry ? AttemptOutcome.Retryable : AttemptOutcome.Rejected;
+        var settings = await db.GatewaySettings.AsNoTracking().SingleAsync(cancellationToken);
+        if (failure.Code == "ttl_elapsed")
+            Expire(message, now);
+        else if (failure.CanRetry && message.AttemptCount < settings.MaxAttempts)
+        {
+            var next = RetrySchedule.Next(now, settings, message.AttemptCount, failure.RetryAfter);
+            if (next >= message.ExpiresAt)
+                Expire(message, now);
+            else
+            {
+                message.NextRetryAt = next;
+                QueueTransitions.Change(db, message, SmsStatus.RetryScheduled, failure.Code, now);
+            }
+        }
+        else
+        {
+            message.CountsTowardQuota = false;
+            QueueTransitions.Change(db, message, SmsStatus.Failed, failure.Code, now);
+        }
+    }
+
+    private Task<SmsDeliveryAttempt> FindAttemptAsync(SmsMessage message, CancellationToken cancellationToken) =>
+        db.SmsDeliveryAttempts.SingleAsync(x => x.SmsMessageId == message.Id && x.AttemptNumber == message.AttemptCount,
+            cancellationToken);
+
+    private static void FinishAttempt(SmsDeliveryAttempt attempt, DateTime now)
+    {
+        attempt.CompletedAt = now;
+        attempt.DurationMs = (long)Math.Max(0, (now - attempt.StartedAt).TotalMilliseconds);
+    }
+
+    private void Expire(SmsMessage message, DateTime now)
+    {
+        message.CountsTowardQuota = false;
+        message.NextRetryAt = null;
+        QueueTransitions.Change(db, message, SmsStatus.Expired, "ttl_elapsed", now);
+    }
+}

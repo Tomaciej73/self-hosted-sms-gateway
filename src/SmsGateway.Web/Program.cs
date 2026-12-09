@@ -4,6 +4,8 @@ using SmsGateway.Application;
 using SmsGateway.Application.Providers;
 using SmsGateway.Infrastructure.Persistence;
 using SmsGateway.Infrastructure.Providers;
+using SmsGateway.Infrastructure.Queue;
+using SmsGateway.Web;
 using SmsGateway.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args.Where(argument => argument is not ("--probe" or "--migrate-only")).ToArray());
@@ -51,6 +53,9 @@ builder.Services.AddHttpClient(SmsikProvider.ClientName, (services, client) =>
 }).ConfigurePrimaryHttpMessageHandler(PublicHttpsTransport.CreateHandler).RemoveAllLoggers();
 builder.Services.AddSingleton<SmsProviderRegistry>();
 builder.Services.AddSingleton<SmsProviderResolver>();
+builder.Services.AddScoped<SmsQueue>();
+builder.Services.AddScoped<SmsDispatcher>();
+builder.Services.AddHostedService<QueueWorker>();
 
 var app = builder.Build();
 if (args.Contains("--migrate-only") || app.Services.GetRequiredService<GatewayOptions>().ApplyMigrationsOnStartup)
