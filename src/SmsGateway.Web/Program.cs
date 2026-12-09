@@ -7,6 +7,8 @@ using SmsGateway.Infrastructure.Providers;
 using SmsGateway.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args.Where(argument => argument is not ("--probe" or "--migrate-only")).ToArray());
+if (builder.Configuration["Gateway:SecretsDirectory"] is { Length: > 0 } secretsDirectory)
+    builder.Configuration.AddKeyPerFile(Path.GetFullPath(secretsDirectory, builder.Environment.ContentRootPath), optional: true);
 if (args.Contains("--probe"))
 {
     using var client = new HttpClient
@@ -39,6 +41,14 @@ builder.Services.AddDbContext<GatewayDbContext>((services, options) =>
     options.UseSqlite(services.GetRequiredService<StoragePaths>().ConnectionString));
 builder.Services.AddScoped<DatabaseBootstrap>();
 builder.Services.AddSingleton<ISmsProvider, MockSmsProvider>();
+builder.Services.AddSingleton<ISmsProvider, SmsikProvider>();
+builder.Services.AddSingleton<ProviderSecrets>();
+builder.Services.AddHttpClient(SmsikProvider.ClientName, (services, client) =>
+{
+    var config = services.GetRequiredService<GatewayOptions>();
+    client.Timeout = TimeSpan.FromSeconds(config.ProviderTimeoutSeconds);
+    client.MaxResponseContentBufferSize = config.ProviderMaxResponseBytes;
+}).ConfigurePrimaryHttpMessageHandler(PublicHttpsTransport.CreateHandler).RemoveAllLoggers();
 builder.Services.AddSingleton<SmsProviderRegistry>();
 builder.Services.AddSingleton<SmsProviderResolver>();
 

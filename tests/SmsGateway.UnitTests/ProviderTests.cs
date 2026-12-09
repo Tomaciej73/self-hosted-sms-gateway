@@ -14,7 +14,7 @@ public sealed class ProviderTests
         ISmsProvider provider = new MockSmsProvider(TimeProvider.System);
         var settings = new SmsProvider { SegmentPriceMinorUnits = 2 };
         var request = new SmsProviderSendRequest(Guid.NewGuid(), Guid.NewGuid(), "+12025550123", "Example", 2,
-            DateTime.UtcNow.AddMinutes(1), "fixture");
+            DateTime.UtcNow.AddMinutes(1));
 
         var first = await provider.SendAsync(settings, request, ct);
         var second = await provider.SendAsync(settings, request, ct);

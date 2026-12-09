@@ -36,8 +36,10 @@ public sealed record SmsProviderSendRequest(
     string Recipient,
     string Text,
     int EstimatedSegments,
-    DateTime ExpiresAt,
-    string IdempotencyKey);
+    DateTime ExpiresAt)
+{
+    public string IdempotencyKey => ProviderIdentity.DeliveryKey(ClientApplicationId, MessageId);
+}
 
 public sealed record SmsProviderSendResult(
     string ProviderMessageId,

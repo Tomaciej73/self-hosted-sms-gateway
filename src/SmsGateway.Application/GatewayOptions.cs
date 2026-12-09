@@ -35,4 +35,14 @@ public sealed class GatewayOptions
     public GatewaySettings Defaults { get; set; } = new();
     public UsagePolicy GlobalPolicy { get; set; } = new();
     public SmsProvider[] InitialProviders { get; set; } = [];
+    public SmsikOptions Smsik { get; set; } = new();
+}
+
+public sealed class SmsikOptions
+{
+    public bool ContractApproved { get; set; }
+    public string[] AllowedHosts { get; set; } = [];
+    public string[] RecipientPrefixes { get; set; } = [];
+    public int MinRecipientLength { get; set; }
+    public int MaxMessageLength { get; set; }
 }

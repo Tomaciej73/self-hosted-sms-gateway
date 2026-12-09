@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dodano adapter wysyłki SMSIK z idempotencją i bezpiecznym domyślnym wyłączeniem wysyłki na żywo.
 - Dostawcy są wymienni. Mock symuluje przyjęcie i doręczenie bez połączeń z operatorem.
 - Dodano model SQLite oraz bezpieczną inicjalizację konfiguracji.
 - Rozpoznano kontrakty SMSIK i SMSGate oraz zgodność z KoleoWatch.
