@@ -8,7 +8,8 @@ Ostatnia aktualizacja: 9 grudnia 2026 r.
 - [x] Etap 3. Dodano interfejs ISmsProvider, capability, rejestr, wybór i deterministycznego dostawcę Mock. Testy 9/9.
 - [x] Etap 4, zweryfikowana część. Wysyłka SMSIK korzysta z publicznego OpenAPI i kontrolowanego transportu HTTPS. HTTP 429 uwzględnia Retry-After. Nieznane wyniki pozostają niejednoznaczne. Testy na mocku HTTP 21/21. Funkcje bez schematu pozostają wyłączone.
 - [x] Etap 5. Trwała kolejka, atomowa dzierżawa, próby, TTL, bezpieczne ponawianie i odzyskiwanie. Testy SQLite 24/24 obejmują nowy kontekst workera i nieznany wynik po utracie dzierżawy.
-- [ ] Następny krok: etap 6, API, klucze i zgodność SMSGate.
+- [x] Etap 6. REST, OpenAPI, klucze haszowane, izolacja, idempotencja w równoległych żądaniach i zgodność SMSGate. Testy 28/28, w tym 202/409/GET, unieważnienie klucza i Basic Auth przez HTTPS.
+- [ ] Następny krok: etap 7, uzgadnianie statusów i sprawdzanie podpisów.
 - [ ] Odbiór SMSIK. Administrator dostarcza schematy odpowiedzi statusu, salda i użycia oraz dokumentację webhooków i okna idempotencji. Kontrolowana rzeczywista wysyłka wymaga jego zgody.
 
 Środowisko produkcyjne pozostaje poza zakresem prac lokalnych.
