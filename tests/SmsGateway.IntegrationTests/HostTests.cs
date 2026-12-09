@@ -1,5 +1,4 @@
 using System.Net;
-using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace SmsGateway.IntegrationTests;
 
@@ -12,7 +11,7 @@ public sealed class HostTests
     [InlineData("/openapi/v1.json")]
     public async Task HostServesInitialPages(string path)
     {
-        await using var application = new WebApplicationFactory<Program>();
+        await using var application = new GatewayFactory();
         using var client = application.CreateClient();
         using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
 

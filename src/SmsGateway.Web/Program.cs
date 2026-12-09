@@ -1,6 +1,10 @@
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.EntityFrameworkCore;
+using SmsGateway.Application;
+using SmsGateway.Infrastructure.Persistence;
 using SmsGateway.Web.Components;
 
-var builder = WebApplication.CreateBuilder(args.Where(argument => argument != "--probe").ToArray());
+var builder = WebApplication.CreateBuilder(args.Where(argument => argument is not ("--probe" or "--migrate-only")).ToArray());
 if (args.Contains("--probe"))
 {
     using var client = new HttpClient
@@ -20,14 +24,32 @@ if (args.Contains("--probe"))
 
 builder.Services.AddRazorComponents();
 builder.Services.AddProblemDetails();
-builder.Services.AddHealthChecks();
+builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 builder.Services.AddOpenApi();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(services => services.GetRequiredService<IConfiguration>()
+    .GetRequiredSection("Gateway").Get<GatewayOptions>() ?? throw new InvalidOperationException("Missing Gateway configuration."));
+builder.Services.AddSingleton(services => new StoragePaths(
+    services.GetRequiredService<GatewayOptions>(),
+    builder.Environment.ContentRootPath,
+    !builder.Environment.IsEnvironment("Testing")));
+builder.Services.AddDbContext<GatewayDbContext>((services, options) =>
+    options.UseSqlite(services.GetRequiredService<StoragePaths>().ConnectionString));
+builder.Services.AddScoped<DatabaseBootstrap>();
 
 var app = builder.Build();
+if (args.Contains("--migrate-only") || app.Services.GetRequiredService<GatewayOptions>().ApplyMigrationsOnStartup)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<DatabaseBootstrap>().InitializeAsync(app.Lifetime.ApplicationStopping);
+}
+if (args.Contains("--migrate-only"))
+    return 0;
+
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseAntiforgery();
-app.MapHealthChecks("/health/live");
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready");
 app.MapOpenApi();
 app.MapRazorComponents<App>();
