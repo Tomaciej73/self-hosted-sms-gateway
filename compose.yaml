@@ -1,38 +1,39 @@
 services:
   gateway:
-    image: ${SMS_GATEWAY_IMAGE:-sms-gateway:local}
+    image: ${SMS_GATEWAY_IMAGE}
     pull_policy: never
     build:
       context: .
       args:
-        SDK_IMAGE: ${SMS_GATEWAY_SDK_IMAGE:-mcr.microsoft.com/dotnet/sdk:10.0.405}
-        RUNTIME_IMAGE: ${SMS_GATEWAY_RUNTIME_IMAGE:-mcr.microsoft.com/dotnet/aspnet:10.0.16}
-        DATA_DIRECTORY: ${SMS_GATEWAY_DATA_DIR:-/data}
-        STATE_DIRECTORY: ${SMS_GATEWAY_KEYS_DIR:-/keys}
-        BACKUP_DIRECTORY: ${SMS_GATEWAY_BACKUPS_DIR:-/backups}
+        SDK_IMAGE: ${SMS_GATEWAY_SDK_IMAGE}
+        RUNTIME_IMAGE: ${SMS_GATEWAY_RUNTIME_IMAGE}
+        DATA_DIRECTORY: ${SMS_GATEWAY_DATA_DIR}
+        STATE_DIRECTORY: ${SMS_GATEWAY_KEYS_DIR}
+        BACKUP_DIRECTORY: ${SMS_GATEWAY_BACKUPS_DIR}
     ports:
-      - "${SMS_GATEWAY_BIND:-127.0.0.1}:${SMS_GATEWAY_HOST_PORT:-8080}:${SMS_GATEWAY_PORT:-8080}"
+      - "${SMS_GATEWAY_BIND}:${SMS_GATEWAY_HOST_PORT}:${SMS_GATEWAY_PORT}"
     environment:
-      ASPNETCORE_ENVIRONMENT: ${SMS_GATEWAY_ENVIRONMENT:-Production}
-      ASPNETCORE_HTTP_PORTS: ${SMS_GATEWAY_PORT:-8080}
-      TZ: ${SMS_GATEWAY_TIME_ZONE:-Europe/Warsaw}
-      Logging__Console__FormatterName: ${SMS_GATEWAY_LOG_FORMAT:-simple}
-      Logging__Console__FormatterOptions__ColorBehavior: ${SMS_GATEWAY_LOG_COLOR:-Enabled}
-      Logging__LogLevel__Default: ${SMS_GATEWAY_LOG_LEVEL:-Information}
-      Logging__LogLevel__Microsoft.AspNetCore.HttpOverrides.ForwardedHeadersMiddleware: ${SMS_GATEWAY_LOG_PROXY_LEVEL:-Warning}
-      Gateway__DataDirectory: ${SMS_GATEWAY_DATA_DIR:-/data}
-      Gateway__DatabaseFile: ${SMS_GATEWAY_DATABASE_FILE:-gateway.db}
-      Gateway__KeyDirectory: ${SMS_GATEWAY_KEYS_DIR:-/keys}
-      Gateway__BackupDirectory: ${SMS_GATEWAY_BACKUPS_DIR:-/backups}
-      Gateway__SecretsDirectory: ${SMS_GATEWAY_SECRETS_DIR:-/run/secrets}
-      Gateway__ProbeUrl: http://127.0.0.1:${SMS_GATEWAY_PORT:-8080}/health/ready
-      Gateway__TrustedProxies__0: ${SMS_GATEWAY_TRUSTED_PROXY:-127.0.0.1}
-      Gateway__ApplyMigrationsOnStartup: ${SMS_GATEWAY_AUTO_MIGRATE:-true}
-      Gateway__AllowLiveProviders: ${SMS_GATEWAY_ALLOW_LIVE_PROVIDERS:-false}
-      Gateway__Smsik__ContractApproved: ${SMS_GATEWAY_SMSIK_CONTRACT_APPROVED:-false}
+      ASPNETCORE_ENVIRONMENT: ${SMS_GATEWAY_ENVIRONMENT}
+      ASPNETCORE_HTTP_PORTS: ${SMS_GATEWAY_PORT}
+      TZ: ${SMS_GATEWAY_TIME_ZONE}
+      Logging__Console__FormatterName: ${SMS_GATEWAY_LOG_FORMAT}
+      Logging__Console__FormatterOptions__ColorBehavior: ${SMS_GATEWAY_LOG_COLOR}
+      Logging__LogLevel__Default: ${SMS_GATEWAY_LOG_LEVEL}
+      Logging__LogLevel__Microsoft.AspNetCore.HttpOverrides.ForwardedHeadersMiddleware: ${SMS_GATEWAY_LOG_PROXY_LEVEL}
+      Gateway__DataDirectory: ${SMS_GATEWAY_DATA_DIR}
+      Gateway__DatabaseFile: ${SMS_GATEWAY_DATABASE_FILE}
+      Gateway__KeyDirectory: ${SMS_GATEWAY_KEYS_DIR}
+      Gateway__BackupDirectory: ${SMS_GATEWAY_BACKUPS_DIR}
+      Gateway__SecretsDirectory: ${SMS_GATEWAY_SECRETS_DIR}
+      Gateway__ProbeUrl: http://127.0.0.1:${SMS_GATEWAY_PORT}/health/ready
+      Gateway__TrustedProxies__0: ${SMS_GATEWAY_TRUSTED_PROXY_0}
+      Gateway__TrustedProxies__1: ${SMS_GATEWAY_TRUSTED_PROXY_1}
+      Gateway__ApplyMigrationsOnStartup: ${SMS_GATEWAY_AUTO_MIGRATE}
+      Gateway__AllowLiveProviders: ${SMS_GATEWAY_ALLOW_LIVE_PROVIDERS}
+      Gateway__Smsik__ContractApproved: ${SMS_GATEWAY_SMSIK_CONTRACT_APPROVED}
     init: true
-    restart: ${SMS_GATEWAY_RESTART:-unless-stopped}
-    stop_grace_period: ${SMS_GATEWAY_STOP_GRACE:-30s}
+    restart: ${SMS_GATEWAY_RESTART}
+    stop_grace_period: ${SMS_GATEWAY_STOP_GRACE}
     read_only: true
     tmpfs:
       - /tmp
@@ -42,13 +43,13 @@ services:
       - no-new-privileges:true
     healthcheck:
       test: ["CMD", "dotnet", "SmsGateway.Web.dll", "--probe"]
-      interval: ${SMS_GATEWAY_HEALTH_INTERVAL:-30s}
-      timeout: ${SMS_GATEWAY_HEALTH_TIMEOUT:-5s}
-      retries: ${SMS_GATEWAY_HEALTH_RETRIES:-3}
+      interval: ${SMS_GATEWAY_HEALTH_INTERVAL}
+      timeout: ${SMS_GATEWAY_HEALTH_TIMEOUT}
+      retries: ${SMS_GATEWAY_HEALTH_RETRIES}
     volumes:
-      - database:${SMS_GATEWAY_DATA_DIR:-/data}
-      - keys:${SMS_GATEWAY_KEYS_DIR:-/keys}
-      - backups:${SMS_GATEWAY_BACKUPS_DIR:-/backups}
+      - database:${SMS_GATEWAY_DATA_DIR}
+      - keys:${SMS_GATEWAY_KEYS_DIR}
+      - backups:${SMS_GATEWAY_BACKUPS_DIR}
 
 volumes:
   database:
