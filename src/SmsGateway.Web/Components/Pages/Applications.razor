@@ -1,0 +1,96 @@
+@page "/admin/applications"
+@attribute [Authorize(Policy = AdminAuthentication.Policy)]
+@inject GatewayDbContext Db
+@inject GatewayOptions Options
+@inject TimeProvider Clock
+
+<PageTitle>Aplikacje - SMS Gateway</PageTitle>
+<h1>Aplikacje klienckie</h1>
+<Notice />
+<details class="card">
+    <summary>Dodaj aplikację</summary>
+    <form class="form-grid" action="/admin/action/application" method="post">
+        <AntiforgeryToken />
+        <label>Nazwa<input name="name" maxlength="100" required /></label>
+        <label>Opis<input name="description" maxlength="500" /></label>
+        <label class="check"><input name="enabled" type="checkbox" checked /> Aplikacja aktywna</label>
+        <button type="submit">Dodaj aplikację</button>
+    </form>
+</details>
+@foreach (var app in applications)
+{
+    <section class="card">
+        <div class="section-head"><h2>@app.Name</h2><strong>@(app.Enabled ? "Aktywna" : "Wyłączona")</strong></div>
+        <p class="muted">@app.Description</p>
+        <p><a href="@($"/admin/messages?application={app.Id}")">Historia i koszty</a></p>
+        <details>
+            <summary>Dane aplikacji</summary>
+            <form class="form-grid" action="/admin/action/application" method="post">
+                <AntiforgeryToken />
+                <input type="hidden" name="id" value="@app.Id" />
+                <label>Nazwa<input name="name" maxlength="100" value="@app.Name" required /></label>
+                <label>Opis<input name="description" maxlength="500" value="@app.Description" /></label>
+                <label class="check"><input name="enabled" type="checkbox" checked="@app.Enabled" /> Aplikacja aktywna</label>
+                <button type="submit">Zapisz aplikację</button>
+            </form>
+        </details>
+        <details>
+            <summary>Klucze API</summary>
+            <ul class="plain-list">
+            @foreach (var key in keys.Where(x => x.ClientApplicationId == app.Id))
+            {
+                <li><div><strong>@key.Name</strong> <code>@key.KeyPrefix</code><br />
+                    <span class="muted">Ostatnio użyty @Display.Utc(key.LastUsedAt)</span>
+                    @if (key.ExpiresAt is { } expires) { <span class="muted"> · Wygasa @Display.Utc(expires)</span> }
+                    </div>
+                    @if (key.Enabled && key.RevokedAt is null && (key.ExpiresAt is null || key.ExpiresAt > Clock.GetUtcNow().UtcDateTime))
+                    {
+                        <form action="/admin/action/revoke-key" method="post">
+                            <AntiforgeryToken />
+                            <input type="hidden" name="credentialId" value="@key.Id" />
+                            <button type="submit" class="danger">Unieważnij</button>
+                        </form>
+                    }
+                    else { <span>Nieaktywny</span> }
+                </li>
+            }
+            </ul>
+            <form class="form-grid" action="/admin/action/api-key" method="post">
+                <AntiforgeryToken />
+                <input type="hidden" name="applicationId" value="@app.Id" />
+                <label>Nazwa klucza<input name="name" maxlength="100" required /></label>
+                <label>Data wygaśnięcia UTC<input name="expires" type="date" /></label>
+                <button type="submit">Utwórz klucz API</button>
+            </form>
+        </details>
+        <details>
+            <summary>Limity aplikacji</summary>
+            <PolicyForm Policy="PolicyFor(app.Id)" />
+        </details>
+    </section>
+}
+
+@code {
+    private ClientApplication[] applications = [];
+    private List<KeyRow> keys = [];
+    private Dictionary<Guid, UsagePolicy> policies = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        applications = await Db.ClientApplications.AsNoTracking().OrderBy(x => x.Name).ToArrayAsync();
+        keys = await Db.ApiCredentials.AsNoTracking().OrderByDescending(x => x.CreatedAt)
+            .Select(x => new KeyRow(x.Id, x.ClientApplicationId, x.Name, x.KeyPrefix,
+                x.Enabled, x.RevokedAt, x.LastUsedAt, x.ExpiresAt)).ToListAsync();
+        policies = await Db.UsagePolicies.AsNoTracking().Where(x => x.ClientApplicationId != null)
+            .ToDictionaryAsync(x => x.ClientApplicationId!.Value);
+    }
+
+    private UsagePolicy PolicyFor(Guid id) => policies.GetValueOrDefault(id) ?? new()
+    {
+        ClientApplicationId = id,
+        RecipientRateLimitWindowSeconds = Options.GlobalPolicy.RecipientRateLimitWindowSeconds
+    };
+
+    private sealed record KeyRow(Guid Id, Guid ClientApplicationId, string Name, string KeyPrefix,
+        bool Enabled, DateTime? RevokedAt, DateTime? LastUsedAt, DateTime? ExpiresAt);
+}

@@ -10,7 +10,8 @@ Ostatnia aktualizacja: 9 grudnia 2026 r.
 - [x] Etap 5. Trwała kolejka, atomowa dzierżawa, próby, TTL, bezpieczne ponawianie i odzyskiwanie. Testy SQLite 24/24 obejmują nowy kontekst workera i nieznany wynik po utracie dzierżawy.
 - [x] Etap 6. REST, OpenAPI, klucze haszowane, izolacja, idempotencja w równoległych żądaniach i zgodność SMSGate. Testy 28/28, w tym 202/409/GET, unieważnienie klucza i Basic Auth przez HTTPS.
 - [x] Etap 7, część niezależna od dostawcy. Deduplikacja, monotoniczne statusy, HMAC i rotacja sekretu oraz trwały polling Mock. Testy 31/31. Odbiór webhooków, saldo i polling SMSIK wymagają dokumentacji odpowiedzi z panelu.
-- [ ] Następny krok: etap 8, panel administracyjny SSR.
+- [x] Etap 8. Panel Blazor SSR, logowanie Identity z CSRF, klucze wyświetlane przy generowaniu, zarządzanie aplikacjami i dostawcami, historia, CSV oraz audyt. Testy 32/32 obejmują cały przepływ HTTP panelu.
+- [ ] Następny krok: etap 9, atomowe limity i budżet.
 - [ ] Odbiór SMSIK. Administrator dostarcza schematy odpowiedzi statusu, salda i użycia oraz dokumentację webhooków i okna idempotencji. Kontrolowana rzeczywista wysyłka wymaga jego zgody.
 
 Środowisko produkcyjne pozostaje poza zakresem prac lokalnych.

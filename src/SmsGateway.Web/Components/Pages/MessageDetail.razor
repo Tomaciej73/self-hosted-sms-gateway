@@ -1,0 +1,68 @@
+@page "/admin/messages/{Id:guid}"
+@attribute [Authorize(Policy = AdminAuthentication.Policy)]
+@inject GatewayDbContext Db
+@inject NavigationManager Navigation
+
+<PageTitle>Szczegóły SMS - SMS Gateway</PageTitle>
+<a href="/admin/messages">← Historia SMS</a>
+<h1>Szczegóły wiadomości</h1>
+@if (message is { } row)
+{
+    <section class="card">
+        <dl class="details">
+            <dt>ID</dt><dd><code>@row.Id</code></dd>
+            <dt>Aplikacja</dt><dd>@row.ClientApplication.Name</dd>
+            <dt>Odbiorca</dt><dd>@(row.Recipient ?? "Usunięto")</dd>
+            <dt>Dostawca</dt><dd>@row.Provider.Name</dd>
+            <dt>ID dostawcy</dt><dd>@(row.ProviderMessageId ?? "Brak danych")</dd>
+            <dt>Status</dt><dd>@Display.Status(row.Status)</dd>
+            <dt>Koszt</dt><dd>@Display.Cost(row.ActualCostMinorUnits, row.Currency)</dd>
+            <dt>Utworzono</dt><dd>@Display.Utc(row.CreatedAt)</dd>
+            <dt>Przyjęto u dostawcy</dt><dd>@Display.Utc(row.AcceptedAt)</dd>
+            <dt>Wysłano</dt><dd>@Display.Utc(row.SentAt)</dd>
+            <dt>Doręczono</dt><dd>@Display.Utc(row.DeliveredAt)</dd>
+        </dl>
+        <h2>Treść SMS</h2>
+        <p class="preserve">@(row.Message ?? "Treść usunięto zgodnie z retencją.")</p>
+    </section>
+    <div class="two-col">
+        <section class="card">
+            <h2>Próby wysyłki</h2>
+            <ul class="plain-list">@foreach (var attempt in attempts)
+            {
+                <li><span>#@attempt.AttemptNumber · @Display.Utc(attempt.StartedAt)<br />@attempt.ErrorMessage</span>
+                    <strong>@attempt.Outcome</strong></li>
+            }</ul>
+            @if (attempts.Length == 0) { <p class="muted">Brak prób.</p> }
+        </section>
+        <section class="card">
+            <h2>Zmiany statusu</h2>
+            <ul class="plain-list">@foreach (var change in changes)
+            {
+                <li><span>@Display.Utc(change.Timestamp)</span><strong>@Display.Status(change.Status)</strong></li>
+            }</ul>
+        </section>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private SmsMessage? message;
+    private SmsDeliveryAttempt[] attempts = [];
+    private SmsStatusChange[] changes = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        message = await Db.SmsMessages.AsNoTracking().Include(x => x.ClientApplication).Include(x => x.Provider)
+            .SingleOrDefaultAsync(x => x.Id == Id);
+        if (message is null)
+        {
+            Navigation.NotFound();
+            return;
+        }
+        attempts = await Db.SmsDeliveryAttempts.AsNoTracking().Where(x => x.SmsMessageId == Id)
+            .OrderBy(x => x.AttemptNumber).ToArrayAsync();
+        changes = await Db.SmsStatusChanges.AsNoTracking().Where(x => x.SmsMessageId == Id)
+            .OrderBy(x => x.Id).ToArrayAsync();
+    }
+}

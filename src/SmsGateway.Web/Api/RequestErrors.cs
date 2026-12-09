@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Diagnostics;
 using SmsGateway.Application.Queue;
 
@@ -9,6 +10,11 @@ public sealed class RequestErrors(ILogger<RequestErrors> logger) : IExceptionHan
     {
         if (context.RequestAborted.IsCancellationRequested)
             return true;
+        if (exception is AntiforgeryValidationException)
+        {
+            await Error(context, 400, "csrf_validation", "Odśwież formularz i spróbuj ponownie.").ExecuteAsync(context);
+            return true;
+        }
         if (exception is GatewayException error)
         {
             var status = error.Kind switch

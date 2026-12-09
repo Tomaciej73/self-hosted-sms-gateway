@@ -1,0 +1,183 @@
+using System.Globalization;
+using System.Security.Claims;
+using System.Text;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using SmsGateway.Application;
+using SmsGateway.Application.Providers;
+using SmsGateway.Application.Queue;
+using SmsGateway.Domain;
+using SmsGateway.Infrastructure.Administration;
+using SmsGateway.Infrastructure.Persistence;
+using SmsGateway.Infrastructure.Queue;
+using SmsGateway.Infrastructure.Security;
+using SmsGateway.Web.Components.Pages;
+
+namespace SmsGateway.Web.Admin;
+
+public static class AdminEndpoints
+{
+    public static void MapGatewayAdmin(this WebApplication app)
+    {
+        app.MapPost("/admin/sign-in", SignInAsync).RequireRateLimiting("admin-login").ExcludeFromDescription();
+        app.MapPost("/admin/logout", async (HttpContext context, IAntiforgery csrf, SignInManager<IdentityUser> signIn) =>
+        {
+            await csrf.ValidateRequestAsync(context);
+            await signIn.SignOutAsync();
+            return Results.Redirect("/admin/login");
+        }).RequireAuthorization(AdminAuthentication.Policy).ExcludeFromDescription();
+        var group = app.MapGroup("/admin").RequireAuthorization(AdminAuthentication.Policy).ExcludeFromDescription();
+        group.MapPost("/action/{action}", HandleActionAsync);
+        group.MapGet("/messages/export", ExportAsync);
+    }
+
+    private static async Task<IResult> SignInAsync(HttpContext context, IAntiforgery csrf,
+        UserManager<IdentityUser> users, SignInManager<IdentityUser> signIn, AdminStore audit, CancellationToken ct)
+    {
+        await csrf.ValidateRequestAsync(context);
+        var form = await context.Request.ReadFormAsync(ct);
+        var name = form.Text("username");
+        var password = form.Text("password");
+        var user = name.Length is > 0 and <= 256 ? await users.FindByNameAsync(name) : null;
+        if (user is not null && await users.IsInRoleAsync(user, AdminAuthentication.Role) &&
+            (await signIn.PasswordSignInAsync(user, password, isPersistent: false, lockoutOnFailure: true)).Succeeded)
+        {
+            await audit.RecordAsync("administrator_signed_in", user.Id, "session", "", ct);
+            return Results.Redirect("/admin");
+        }
+        await audit.RecordAsync("administrator_sign_in_failed", user?.Id, "session", "", ct);
+        return Results.Redirect("/admin/login?failed=true");
+    }
+
+    private static async Task<IResult> HandleActionAsync(string action, HttpContext context, IAntiforgery csrf,
+        AdminStore admin, ApiCredentials credentials, SmsQueue queue, GatewayDbContext db, GatewayOptions options,
+        SmsProviderRegistry registry, CancellationToken ct)
+    {
+        await csrf.ValidateRequestAsync(context);
+        var form = await context.Request.ReadFormAsync(ct);
+        var actor = context.User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        try
+        {
+            switch (action)
+            {
+                case "application":
+                    await admin.SaveApplicationAsync(form.OptionalId("id"), form.Text("name"), form.Text("description"),
+                        form.Flag("enabled"), actor, ct);
+                    break;
+                case "api-key":
+                    var key = await credentials.CreateAsync(form.Id("applicationId"), form.Text("name"),
+                        form.OptionalUtcDate("expires"), actor, ct);
+                    return new RazorComponentResult<KeyCreated>(new { key.Prefix, key.Secret });
+                case "revoke-key":
+                    await credentials.RevokeAsync(form.Id("credentialId"), actor, ct);
+                    break;
+                case "policy":
+                    var applicationId = form.OptionalId("applicationId");
+                    await admin.SavePolicyAsync(applicationId, ReadPolicy(form), actor, ct);
+                    return Notice(applicationId is null ? "policy" : "application", "Zapisano limity.");
+                case "provider":
+                    await admin.SaveProviderAsync(new SmsProvider
+                    {
+                        Id = form.OptionalId("id") ?? Guid.Empty, Name = form.Text("name"), Type = form.Text("type"),
+                        Enabled = form.Flag("enabled"), Priority = form.Number("priority"), BaseUrl = form.Optional("baseUrl"),
+                        CredentialReference = form.Optional("credentialReference"), SegmentPriceMinorUnits = form.OptionalAmount("segmentPrice")
+                    }, actor, ct);
+                    break;
+                case "provider-health":
+                    var provider = await db.SmsProviders.AsNoTracking().SingleOrDefaultAsync(x => x.Id == form.Id("providerId"), ct) ??
+                        throw new GatewayException(GatewayError.NotFound, "provider_not_found", "Dostawca nie istnieje.");
+                    var adapter = registry.Find(provider.Type);
+                    if (adapter is null || !adapter.Capabilities.HasFlag(SmsProviderCapabilities.Health))
+                        return Notice(action, "Dostawca nie udostępnia sprawdzenia połączenia.");
+                    var health = await adapter.CheckHealthAsync(provider, ct);
+                    await admin.RecordAsync("provider_health_checked", actor, "provider", provider.Id.ToString(), ct);
+                    return Notice(action, health.Ready is true ? "Połączenie działa." :
+                        health.Ready is false ? "Sprawdzenie połączenia nie powiodło się." : "Dostawca wymaga konfiguracji.");
+                case "test-sms":
+                    var settings = await db.GatewaySettings.AsNoTracking().SingleAsync(ct);
+                    var recipient = form.Text("recipient").Trim();
+                    if (!settings.DryRun && (!options.AllowLiveTest || !form.Flag("confirm") ||
+                        !string.Equals(recipient, options.AdminTestRecipient, StringComparison.Ordinal)))
+                        throw SubmissionRules.Invalid("live_test_forbidden", "Wysyłka testowa na żywo wymaga potwierdzenia, autoryzacji i zatwierdzonego numeru.");
+                    await queue.EnqueueAsync(new SubmitSms(form.Id("applicationId"), Guid.NewGuid().ToString(),
+                        recipient, form.Text("message")), ct, new AdminSubmission(form.Id("providerId"), actor, settings.DryRun));
+                    return Notice(action, "Wiadomość testowa została przyjęta do kolejki.");
+                case "settings":
+                    await admin.SaveSettingsAsync(ReadSettings(form), actor, ct);
+                    break;
+                default:
+                    return Results.NotFound();
+            }
+            return Notice(action, "Zapisano zmiany.");
+        }
+        catch (GatewayException error)
+        {
+            return Notice(action, error.Message);
+        }
+        catch (SmsProviderException)
+        {
+            return Notice(action, "Sprawdzenie dostawcy nie powiodło się.");
+        }
+    }
+
+    private static async Task<IResult> ExportAsync(
+        HttpContext context, AdminQueries queries, AdminStore admin, GatewayOptions options,
+        Guid? application, Guid? provider, SmsStatus? status, DateOnly? from, DateOnly? to,
+        string? recipient, string? text, CancellationToken ct)
+    {
+        var rows = await queries.History(new HistoryFilter(application, provider, status, from, to, recipient, text))
+            .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).Take(options.MaxExportRows).ToListAsync(ct);
+        var csv = new StringBuilder("id,utworzono_utc,aplikacja,odbiorca,tresc,dostawca,status,segmenty,koszt,waluta,proby\r\n");
+        foreach (var row in rows)
+            csv.AppendJoin(',', new[] { row.Id.ToString(), row.CreatedAt.ToString("O", CultureInfo.InvariantCulture),
+                row.ClientApplication.Name, row.Recipient, row.Message, row.Provider.Name, row.Status.ToString(),
+                row.ActualSegmentCount?.ToString(CultureInfo.InvariantCulture),
+                row.ActualCostMinorUnits?.ToString(CultureInfo.InvariantCulture), row.Currency,
+                row.AttemptCount.ToString(CultureInfo.InvariantCulture) }.Select(CsvCell)).Append("\r\n");
+        await admin.RecordAsync("sms_csv_exported", context.User.FindFirstValue(ClaimTypes.NameIdentifier),
+            "message", "history", ct);
+        return Results.File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv; charset=utf-8", "sms-history.csv");
+    }
+
+    internal static string CsvCell(string? value)
+    {
+        var contents = value ?? "";
+        var trimmed = contents.TrimStart();
+        if (trimmed.Length > 0 && trimmed[0] is '=' or '+' or '-' or '@' ||
+            contents.Length > 0 && contents[0] is '\t' or '\r' or '\n')
+            contents = "'" + contents;
+        return "\"" + contents.Replace("\"", "\"\"") + "\"";
+    }
+
+    private static UsagePolicy ReadPolicy(IFormCollection form) => new()
+    {
+        Enabled = form.Flag("enabled"),
+        DailyMessageLimit = form.OptionalNumber("dailyMessages"), MonthlyMessageLimit = form.OptionalNumber("monthlyMessages"),
+        DailySegmentLimit = form.OptionalNumber("dailySegments"), MonthlySegmentLimit = form.OptionalNumber("monthlySegments"),
+        DailyBudgetMinorUnits = form.OptionalAmount("dailyBudget"), MonthlyBudgetMinorUnits = form.OptionalAmount("monthlyBudget"),
+        MaxSegmentsPerMessage = form.OptionalNumber("maxSegments"), MaxMessagesPerRecipient = form.OptionalNumber("perRecipient"),
+        RecipientRateLimitWindowSeconds = form.Number("recipientWindow")
+    };
+
+    private static GatewaySettings ReadSettings(IFormCollection form) => new()
+    {
+        SendingEnabled = form.Flag("sending"), DryRun = form.Flag("dryRun"), AllowTransliteration = form.Flag("transliteration"),
+        RetentionDays = form.Number("retention"), MaxQueueSize = form.Number("queueSize"), MaxMessageLength = form.Number("messageLength"),
+        DefaultTtlSeconds = form.Number("ttl"), MaxTtlSeconds = form.Number("maxTtl"), MaxAttempts = form.Number("attempts"),
+        RetryBaseSeconds = form.Number("retryBase"), RetryMaxSeconds = form.Number("retryMax"),
+        AllowedRecipientPrefixes = form.Text("allowedPrefixes"), BlockedRecipientPrefixes = form.Text("blockedPrefixes")
+    };
+
+    private static IResult Notice(string action, string message)
+    {
+        var path = action switch
+        {
+            "provider" or "provider-health" or "test-sms" => "/admin/providers",
+            "settings" or "policy" => "/admin/settings",
+            _ => "/admin/applications"
+        };
+        return Results.Redirect($"{path}?notice={Uri.EscapeDataString(message)}");
+    }
+}

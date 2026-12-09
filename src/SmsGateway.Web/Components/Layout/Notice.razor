@@ -1,0 +1,9 @@
+@if (!string.IsNullOrWhiteSpace(Message))
+{
+    <p class="notice" role="status">@Message</p>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "notice")]
+    public string? Message { get; set; }
+}

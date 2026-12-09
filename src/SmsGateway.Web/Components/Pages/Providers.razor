@@ -1,0 +1,69 @@
+@page "/admin/providers"
+@attribute [Authorize(Policy = AdminAuthentication.Policy)]
+@inject GatewayDbContext Db
+@inject SmsProviderRegistry Registry
+
+<PageTitle>Dostawcy - SMS Gateway</PageTitle>
+<h1>Dostawcy SMS</h1>
+<Notice />
+<details class="card">
+    <summary>Dodaj dostawcę</summary>
+    <ProviderForm Provider="new SmsProvider()" />
+</details>
+
+@foreach (var provider in providers)
+{
+    var adapter = Registry.Find(provider.Type);
+    var issue = adapter?.ConfigurationProblem(provider);
+    <section class="card">
+        <div class="section-head"><h2>@provider.Name</h2><strong>@(provider.Enabled ? "Aktywny" : "Wyłączony")</strong></div>
+        <dl class="details">
+            <dt>Typ</dt><dd>@provider.Type</dd>
+            <dt>Konfiguracja</dt><dd>@(issue is null ? "Gotowa" : issue)</dd>
+            <dt>Saldo</dt><dd>@Display.Cost(provider.BalanceMinorUnits, provider.Currency)</dd>
+            <dt>Ostatni odczyt</dt><dd>@Display.Utc(provider.BalanceCheckedAt)</dd>
+        </dl>
+        @if (adapter?.Capabilities.HasFlag(SmsProviderCapabilities.Health) == true)
+        {
+            <form action="/admin/action/provider-health" method="post">
+                <AntiforgeryToken />
+                <input type="hidden" name="providerId" value="@provider.Id" />
+                <button class="secondary" type="submit">Sprawdź połączenie</button>
+            </form>
+        }
+        <details>
+            <summary>Konfiguracja</summary>
+            <ProviderForm Provider="provider" />
+        </details>
+        @if (provider.Enabled && applications.Length > 0)
+        {
+            <details>
+                <summary>Test wysyłki</summary>
+                <form action="/admin/action/test-sms" method="post" class="form-grid">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="providerId" value="@provider.Id" />
+                    <label>Aplikacja<select name="applicationId">@foreach (var app in applications)
+                        { <option value="@app.Id">@app.Name</option> }</select></label>
+                    <label>Numer E.164<input name="recipient" type="tel" required /></label>
+                    <label class="span">Treść<textarea name="message" rows="2" required></textarea></label>
+                    @if (adapter?.IsSimulation == false)
+                    {
+                        <label class="check"><input name="confirm" type="checkbox" required /> Potwierdzam płatną wysyłkę testową</label>
+                    }
+                    <button type="submit">Zleć test</button>
+                </form>
+            </details>
+        }
+    </section>
+}
+
+@code {
+    private SmsProvider[] providers = [];
+    private ClientApplication[] applications = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        providers = await Db.SmsProviders.AsNoTracking().OrderBy(x => x.Priority).ToArrayAsync();
+        applications = await Db.ClientApplications.AsNoTracking().Where(x => x.Enabled).OrderBy(x => x.Name).ToArrayAsync();
+    }
+}

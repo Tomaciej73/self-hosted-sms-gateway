@@ -13,7 +13,8 @@ public sealed class SmsQueue(
     GatewayDbContext db, GatewayOptions options, SmsProviderRegistry registry,
     SmsProviderResolver resolver, TimeProvider clock)
 {
-    public async Task<QueueReceipt> EnqueueAsync(SubmitSms request, CancellationToken cancellationToken)
+    public async Task<QueueReceipt> EnqueueAsync(
+        SubmitSms request, CancellationToken cancellationToken, AdminSubmission? adminSubmission = null)
     {
         SubmissionRules.Validate(request);
         var fingerprint = SubmissionRules.Fingerprint(request);
@@ -34,6 +35,8 @@ public sealed class SmsQueue(
         var settings = await db.GatewaySettings.AsNoTracking().SingleAsync(cancellationToken);
         if (!settings.SendingEnabled)
             throw new GatewayException(GatewayError.Unavailable, "sending_disabled", "Wysyłka jest wyłączona.");
+        if (adminSubmission is not null && settings.DryRun != adminSubmission.ExpectedSimulation)
+            throw new GatewayException(GatewayError.Conflict, "sending_mode_changed", "Tryb wysyłki został zmieniony. Powtórz operację.");
         if (!await db.ClientApplications.AnyAsync(x => x.Id == request.ClientApplicationId && x.Enabled, cancellationToken))
             throw new GatewayException(GatewayError.NotFound, "application_unavailable", "Aplikacja jest niedostępna.");
         if (request.Text!.Length > settings.MaxMessageLength)
@@ -43,7 +46,8 @@ public sealed class SmsQueue(
         var (scheduled, expires) = SubmissionRules.ResolveTimes(request, settings, now);
 
         var providers = await db.SmsProviders.AsNoTracking().ToListAsync(cancellationToken);
-        var provider = resolver.Resolve(providers, settings.DryRun) ??
+        var candidates = adminSubmission is null ? providers : providers.Where(x => x.Id == adminSubmission.ProviderId);
+        var provider = resolver.Resolve(candidates, settings.DryRun) ??
             throw new GatewayException(GatewayError.Unavailable, "provider_unavailable", "Brak skonfigurowanego dostawcy.");
         if (await db.SmsMessages.CountAsync(message => message.ExpiresAt > now &&
                 (message.Status == SmsStatus.Pending || message.Status == SmsStatus.RetryScheduled ||
@@ -66,7 +70,10 @@ public sealed class SmsQueue(
 
         db.SmsMessages.Add(message);
         QueueTransitions.Change(db, message, SmsStatus.Pending, "queued", now);
-        QueueTransitions.Audit(db, "application", request.ClientApplicationId.ToString(), "message_queued", "message", message.Id.ToString(), now);
+        if (adminSubmission is null)
+            QueueTransitions.Audit(db, "application", request.ClientApplicationId.ToString(), "message_queued", "message", message.Id.ToString(), now);
+        else
+            QueueTransitions.Audit(db, "admin", adminSubmission.ActorId, "manual_test_queued", "message", message.Id.ToString(), now);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new QueueReceipt(message, false);

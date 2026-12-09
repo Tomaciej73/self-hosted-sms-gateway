@@ -1,0 +1,21 @@
+@page "/admin/login"
+
+<PageTitle>Zaloguj się - SMS Gateway</PageTitle>
+<section class="card narrow">
+    <h1>Logowanie administratora</h1>
+    @if (Failed == true)
+    {
+        <p class="notice error" role="alert">Nie udało się zalogować. Sprawdź dane lub spróbuj później.</p>
+    }
+    <form action="/admin/sign-in" method="post" class="fields">
+        <AntiforgeryToken />
+        <label>Nazwa użytkownika<input name="username" autocomplete="username" required /></label>
+        <label>Hasło<input name="password" type="password" autocomplete="current-password" required /></label>
+        <button type="submit">Zaloguj</button>
+    </form>
+</section>
+
+@code {
+    [SupplyParameterFromQuery]
+    public bool? Failed { get; set; }
+}

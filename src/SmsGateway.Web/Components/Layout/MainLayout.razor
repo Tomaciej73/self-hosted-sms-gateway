@@ -1,0 +1,39 @@
+@inherits LayoutComponentBase
+
+<header class="topbar">
+    <div class="frame bar">
+        <a class="brand" href="/">SMS Gateway</a>
+        <div class="bar-actions">
+            <label class="theme-label">Motyw
+                <select data-theme-select aria-label="Motyw kolorystyczny">
+                    <option value="auto">Systemowy</option>
+                    <option value="light">Jasny</option>
+                    <option value="dark">Ciemny</option>
+                </select>
+            </label>
+            <AuthorizeView Roles="@AdminAuthentication.Role">
+                <Authorized>
+                    <form action="/admin/logout" method="post">
+                        <AntiforgeryToken />
+                        <button class="secondary" type="submit">Wyloguj</button>
+                    </form>
+                </Authorized>
+            </AuthorizeView>
+        </div>
+    </div>
+</header>
+<div class="frame workspace">
+    <AuthorizeView Roles="@AdminAuthentication.Role">
+        <Authorized>
+            <nav aria-label="Panel administracyjny" class="menu">
+                <a href="/admin">Przegląd</a>
+                <a href="/admin/messages">Historia SMS</a>
+                <a href="/admin/applications">Aplikacje</a>
+                <a href="/admin/providers">Dostawcy</a>
+                <a href="/admin/settings">Ustawienia</a>
+                <a href="/admin/audit">Dziennik audytowy</a>
+            </nav>
+        </Authorized>
+    </AuthorizeView>
+    <main id="content">@Body</main>
+</div>

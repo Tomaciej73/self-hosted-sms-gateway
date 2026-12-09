@@ -1,0 +1,79 @@
+@page "/admin"
+@attribute [Authorize(Policy = AdminAuthentication.Policy)]
+@inject AdminQueries Queries
+@inject SmsProviderRegistry Registry
+@inject GatewayOptions Options
+@inject TimeProvider Clock
+
+<PageTitle>Przegląd - SMS Gateway</PageTitle>
+<h1>Przegląd bramki</h1>
+@if (dashboard is { } view)
+{
+    <p class="mode"><strong>@(view.Settings.SendingEnabled ? "Wysyłka włączona" : "Wysyłka wyłączona")</strong>
+        <span>@(view.Settings.DryRun ? "Tryb symulacji" : "Tryb wysyłki na żywo")</span></p>
+    <section class="metrics" aria-label="Statystyki">
+        <article class="card"><span>Oczekujące</span><strong>@Count(SmsStatus.Pending, SmsStatus.RetryScheduled, SmsStatus.Processing)</strong></article>
+        <article class="card"><span>Wysłane</span><strong>@Count(SmsStatus.Sent, SmsStatus.Delivered)</strong></article>
+        <article class="card"><span>Doręczone</span><strong>@Count(SmsStatus.Delivered)</strong></article>
+        <article class="card"><span>Nieudane</span><strong>@Count(SmsStatus.Failed)</strong></article>
+        <article class="card"><span>Nieznany wynik</span><strong>@Count(SmsStatus.Unknown)</strong></article>
+        <article class="card"><span>Segmenty potwierdzone</span><strong>@(view.Segments?.ToString() ?? "Brak danych")</strong></article>
+        <article class="card"><span>Koszt dzisiaj</span><strong>@Display.Cost(view.DailyCost, Options.Currency)</strong></article>
+        <article class="card"><span>Koszt w miesiącu</span><strong>@Display.Cost(view.MonthlyCost, Options.Currency)</strong></article>
+        <article class="card"><span>Rezerwacja / budżet miesięczny</span><strong>@Display.Cost(view.ReservedCost, Options.Currency)</strong>
+            <span>@Display.Cost(view.Policy.MonthlyBudgetMinorUnits, Options.Currency)</span></article>
+    </section>
+    <div class="two-col">
+        <section class="card">
+            <h2>Wysyłka według dnia UTC</h2>
+            <ul class="chart">
+            @foreach (var day in Days(view))
+            {
+                <li><span>@day.Day.ToString("dd.MM")</span>
+                    <meter min="0" max="@TrendMax(view)" value="@day.Count" aria-label="@day.Day.ToString("dd.MM")"></meter>
+                    <strong>@day.Count</strong>
+                </li>
+            }
+            </ul>
+        </section>
+        <section class="card">
+            <h2>Aktywność aplikacji w miesiącu</h2>
+            @if (view.Applications.Length == 0)
+            {
+                <p class="muted">Brak wiadomości w tym okresie.</p>
+            }
+            <ul class="plain-list">@foreach (var app in view.Applications)
+            {
+                <li><span>@app.Application</span><strong>@app.Messages</strong></li>
+            }</ul>
+        </section>
+    </div>
+    <section class="card">
+        <h2>Dostawcy</h2>
+        <div class="table-wrap">
+            <table><thead><tr><th>Nazwa</th><th>Konfiguracja</th><th>Saldo</th><th>Ostatni odczyt</th></tr></thead>
+            <tbody>@foreach (var provider in view.Providers)
+            {
+                var ready = Registry.Find(provider.Type)?.ConfigurationProblem(provider) is null && Registry.Find(provider.Type) is not null;
+                <tr><td>@provider.Name</td><td>@(!provider.Enabled ? "Wyłączony" : ready ? "Skonfigurowany" : "Wymaga konfiguracji")</td>
+                    <td>@Display.Cost(provider.BalanceMinorUnits, provider.Currency)</td><td>@Display.Utc(provider.BalanceCheckedAt)</td></tr>
+            }</tbody></table>
+        </div>
+    </section>
+}
+
+@code {
+    private DashboardSummary? dashboard;
+    protected override async Task OnInitializedAsync() => dashboard = await Queries.DashboardAsync(CancellationToken.None);
+    private int Count(params SmsStatus[] states) => dashboard!.Statuses.Where(row => states.Contains(row.Status)).Sum(row => row.Count);
+    private int TrendMax(DashboardSummary view) => Math.Max(1, view.Trend.Select(row => row.Count).DefaultIfEmpty().Max());
+    private IEnumerable<DailyCount> Days(DashboardSummary view)
+    {
+        var today = Clock.GetUtcNow().UtcDateTime.Date;
+        return Enumerable.Range(1 - Options.DashboardDays, Options.DashboardDays).Select(offset =>
+        {
+            var day = today.AddDays(offset);
+            return view.Trend.FirstOrDefault(row => row.Day == day) ?? new DailyCount(day, 0);
+        });
+    }
+}

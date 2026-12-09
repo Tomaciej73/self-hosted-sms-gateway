@@ -1,0 +1,28 @@
+@inject SmsProviderRegistry Registry
+@inject GatewayOptions Options
+
+<form action="/admin/action/provider" method="post" class="form-grid">
+    <AntiforgeryToken />
+    <label>Nazwa<input name="name" value="@Provider.Name" maxlength="100" required /></label>
+    @if (Provider.Id == Guid.Empty)
+    {
+        <label>Typ<select name="type">
+            @foreach (var adapter in Registry.Available) { <option value="@adapter.Type">@adapter.Type</option> }
+        </select></label>
+    }
+    else
+    {
+        <input type="hidden" name="id" value="@Provider.Id" />
+        <input type="hidden" name="type" value="@Provider.Type" />
+    }
+    <label>Adres HTTPS<input name="baseUrl" value="@Provider.BaseUrl" maxlength="512" placeholder="Adres z dokumentacji dostawcy" /></label>
+    <label>Nazwa konfiguracji klucza<input name="credentialReference" value="@Provider.CredentialReference" maxlength="64" /></label>
+    <label>Priorytet<input name="priority" type="number" value="@Provider.Priority" required /></label>
+    <label>Cena graniczna segmentu w gr<input name="segmentPrice" type="number" min="0" value="@Provider.SegmentPriceMinorUnits" /></label>
+    <label class="check"><input type="checkbox" name="enabled" checked="@Provider.Enabled" /> Dostawca aktywny</label>
+    <button type="submit">Zapisz dostawcę</button>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public SmsProvider Provider { get; set; } = null!;
+}

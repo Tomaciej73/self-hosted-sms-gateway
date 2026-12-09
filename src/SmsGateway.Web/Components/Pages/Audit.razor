@@ -1,0 +1,43 @@
+@page "/admin/audit"
+@attribute [Authorize(Policy = AdminAuthentication.Policy)]
+@inject GatewayDbContext Db
+@inject GatewayOptions Options
+
+<PageTitle>Dziennik audytowy - SMS Gateway</PageTitle>
+<h1>Dziennik audytowy</h1>
+<section class="card table-card">
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Czas</th><th>Zdarzenie</th><th>Źródło</th><th>Zasób</th><th>Informacja</th></tr></thead>
+            <tbody>
+            @foreach (var row in events)
+            {
+                <tr><td>@Display.Utc(row.Timestamp)</td><td><code>@row.EventType</code></td>
+                    <td>@row.ActorType · @row.ActorId</td><td>@row.ResourceType · @row.ResourceId</td><td>@row.SanitizedMetadata</td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    @if (events.Length == 0) { <p class="empty">Brak zdarzeń.</p> }
+</section>
+<nav class="pagination" aria-label="Strony dziennika">
+    @if (pageNumber > 1) { <a href="@($"/admin/audit?page={pageNumber - 1}")">Poprzednia</a> }
+    <span>Strona @pageNumber</span>
+    @if (hasNext) { <a href="@($"/admin/audit?page={pageNumber + 1}")">Następna</a> }
+</nav>
+
+@code {
+    [SupplyParameterFromQuery] public int? Page { get; set; }
+    private AuditEvent[] events = [];
+    private int pageNumber;
+    private bool hasNext;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        pageNumber = Math.Clamp(Page ?? 1, 1, int.MaxValue / Options.MaxPageSize);
+        var rows = await Db.AuditEvents.AsNoTracking().OrderByDescending(x => x.Timestamp).ThenByDescending(x => x.Id)
+            .Skip((pageNumber - 1) * Options.MaxPageSize).Take(Options.MaxPageSize + 1).ToArrayAsync();
+        hasNext = rows.Length > Options.MaxPageSize;
+        events = rows.Take(Options.MaxPageSize).ToArray();
+    }
+}

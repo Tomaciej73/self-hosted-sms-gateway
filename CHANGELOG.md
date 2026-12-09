@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dodano panel Blazor SSR i obsługę administratora opartą na ASP.NET Core Identity.
 - Dodano uzgadnianie statusów, ochronę webhooków i synchronizację symulowanych doręczeń.
 - Udostępniono JSON API z izolacją klientów i podzbiorem SMSGate dla KoleoWatch.
 - Worker używa trwałej kolejki z dzierżawami i zachowuje stan Unknown po niejednoznacznej próbie.
