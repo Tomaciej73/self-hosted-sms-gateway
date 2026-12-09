@@ -12,7 +12,7 @@ Dokument OpenAPI ma ścieżkę **/openapi/v1.json**. W środowisku testowym przy
 | GET /api/v1/balance | Pozostały budżet przypisany bezpośrednio do aplikacji. Brak przypisanego budżetu oznacza null. Saldo współdzielonego operatora jest danymi administracyjnymi. |
 | GET /api/v1/health | Sprawdzenie dostępu dla klucza. |
 
-POST zwraca **202** oraz nagłówek Location. Powtórzenie z tym samym żądaniem zwraca **200** z dotychczasową wiadomością. Zmiana żądania z zachowaniem klucza daje **409**. Przyjęcie przez bramkę nigdy nie potwierdza doręczenia. Błędy REST są opakowane w Problem Details. Nagłówek X-Correlation-ID identyfikuje żądanie.
+POST zwraca **202** oraz nagłówek Location. Powtórzenie z tym samym żądaniem zwraca **200** z dotychczasową wiadomością. Zmiana żądania z zachowaniem klucza daje **409**. Przyjęcie przez bramkę poprzedza potwierdzenia wysyłki i doręczenia. Błędy REST są opakowane w Problem Details. Serwer generuje nagłówek odpowiedzi X-Correlation-ID do korelacji żądania z logiem.
 
 ## Zgodność z KoleoWatch
 

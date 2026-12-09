@@ -36,6 +36,14 @@
         <PolicyForm Policy="policy" />
     </section>
 }
+<section class="card">
+    <h2>Czyszczenie historii</h2>
+    <p class="muted">Zastosuj bieżącą retencję do historii i audytu.</p>
+    <form action="/admin/action/retention" method="post">
+        <AntiforgeryToken />
+        <button type="submit" class="secondary">Uruchom czyszczenie</button>
+    </form>
+</section>
 
 @code {
     private GatewaySettings? settings;

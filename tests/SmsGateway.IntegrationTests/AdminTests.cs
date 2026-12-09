@@ -76,6 +76,17 @@ public sealed class AdminTests
         }
         var exported = await client.GetStringAsync("/admin/messages/export", TestContext.Current.CancellationToken);
         Assert.Contains("\"'=1+2\"", exported);
+        var history = await client.GetStringAsync("/admin/messages", TestContext.Current.CancellationToken);
+        using var filtered = await SubmitAsync(client, "/admin/message-filter", history, new()
+        {
+            ["recipient"] = "+48500100200", ["text"] = "=1+2"
+        });
+        Assert.Equal(HttpStatusCode.Redirect, filtered.StatusCode);
+        var location = Assert.IsType<Uri>(filtered.Headers.Location);
+        Assert.DoesNotContain("500100200", location.OriginalString);
+        Assert.DoesNotContain("1%2B2", location.OriginalString);
+        var filteredHistory = await client.GetStringAsync(location, TestContext.Current.CancellationToken);
+        Assert.Contains("1 wiadomości", filteredHistory);
     }
 
     private static Task<HttpResponseMessage> SubmitAsync(HttpClient client, string path, string html, Dictionary<string, string> fields)

@@ -38,6 +38,7 @@ if (args.Contains("--probe"))
 }
 
 builder.Services.AddRazorComponents();
+builder.AddGatewaySecurity();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<RequestErrors>();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
@@ -45,8 +46,8 @@ builder.Services.AddOpenApi(openApi => openApi.AddDocumentTransformer<OpenApiSec
 builder.Services.ConfigureHttpJsonOptions(json =>
     json.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton(services => services.GetRequiredService<IConfiguration>()
-    .GetRequiredSection("Gateway").Get<GatewayOptions>() ?? throw new InvalidOperationException("Missing Gateway configuration."));
+builder.Services.AddSingleton(services => GatewaySecurity.Validate(services.GetRequiredService<IConfiguration>()
+    .GetRequiredSection("Gateway").Get<GatewayOptions>() ?? throw new InvalidOperationException("Missing Gateway configuration.")));
 builder.Services.AddSingleton(services => new StoragePaths(
     services.GetRequiredService<GatewayOptions>(),
     builder.Environment.ContentRootPath,
@@ -72,10 +73,14 @@ builder.Services.AddScoped<DeliveryReconciler>();
 builder.Services.AddScoped<ProviderPolling>();
 builder.Services.AddScoped<MessageQueries>();
 builder.Services.AddScoped<ApiCredentials>();
+builder.Services.AddSingleton<PrivacyHashes>();
 builder.Services.AddScoped<AdminStore>();
 builder.Services.AddScoped<AdminQueries>();
+builder.Services.AddSingleton<AdminFilters>();
+builder.Services.AddScoped<RetentionService>();
 builder.Services.AddHostedService<QueueWorker>();
 builder.Services.AddHostedService<ProviderStatusWorker>();
+builder.Services.AddHostedService<RetentionWorker>();
 builder.Services.AddAuthentication()
     .AddScheme<AuthenticationSchemeOptions, ClientAuthentication>(ClientAuthentication.ApiScheme, _ => { })
     .AddScheme<AuthenticationSchemeOptions, ClientAuthentication>(ClientAuthentication.BasicScheme, _ => { });
@@ -125,21 +130,7 @@ if (args.Contains("--bootstrap-admin"))
     return 0;
 }
 
-app.Use(async (context, next) =>
-{
-    var correlation = context.Request.Headers["X-Correlation-ID"].ToString();
-    if (correlation.Length is > 0 and <= 64 &&
-        correlation.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-'))
-        context.TraceIdentifier = correlation;
-    context.Response.Headers["X-Correlation-ID"] = context.TraceIdentifier;
-    context.Response.Headers.CacheControl = "no-store";
-    if (!app.Environment.IsDevelopment() && !context.Request.IsHttps && context.Request.Path.StartsWithSegments("/admin"))
-    {
-        await RequestErrors.Error(context, 403, "https_required", "Panel administratora wymaga HTTPS.").ExecuteAsync(context);
-        return;
-    }
-    await next();
-});
+app.UseGatewaySecurity();
 app.UseExceptionHandler(new ExceptionHandlerOptions { SuppressDiagnosticsCallback = _ => true });
 app.UseStatusCodePages(context => RequestErrors.Error(context.HttpContext, context.HttpContext.Response.StatusCode,
     "http_error", "Żądanie nie zostało obsłużone.").ExecuteAsync(context.HttpContext));

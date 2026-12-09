@@ -1,23 +1,23 @@
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.EntityFrameworkCore;
 using SmsGateway.Application;
 using SmsGateway.Application.Providers;
 using SmsGateway.Application.Queue;
 using SmsGateway.Domain;
 using SmsGateway.Infrastructure.Persistence;
+using SmsGateway.Infrastructure.Security;
 
 namespace SmsGateway.Infrastructure.Queue;
 
 public sealed class SmsQueue(
     GatewayDbContext db, GatewayOptions options, SmsProviderRegistry registry,
-    SmsProviderResolver resolver, QuotaService quota, TimeProvider clock)
+    SmsProviderResolver resolver, QuotaService quota, TimeProvider clock, PrivacyHashes hashes)
 {
     public async Task<QueueReceipt> EnqueueAsync(
         SubmitSms request, CancellationToken cancellationToken, AdminSubmission? adminSubmission = null)
     {
         SubmissionRules.Validate(request);
-        var fingerprint = SubmissionRules.Fingerprint(request);
+        var oldFingerprint = SubmissionRules.Fingerprint(request);
+        var fingerprint = hashes.Protect("payload", oldFingerprint);
         // Microsoft.Data.Sqlite opens a non-deferred write transaction by default.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var now = clock.GetUtcNow().UtcDateTime;
@@ -26,7 +26,7 @@ public sealed class SmsQueue(
             cancellationToken);
         if (existing is not null)
         {
-            if (!string.Equals(existing.PayloadHash, fingerprint, StringComparison.Ordinal))
+            if (existing.PayloadHash != fingerprint && existing.PayloadHash != oldFingerprint)
                 throw new GatewayException(GatewayError.Conflict, "idempotency_conflict",
                     "Ten klucz idempotencji został już użyty dla innego żądania.");
             return new QueueReceipt(existing, true);
@@ -62,7 +62,7 @@ public sealed class SmsQueue(
         {
             Id = Guid.NewGuid(), ClientApplicationId = request.ClientApplicationId,
             IdempotencyKey = request.Key!, PayloadHash = fingerprint, Recipient = request.Recipient,
-            RecipientFingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(request.Recipient!))),
+            RecipientFingerprint = hashes.Protect("recipient", request.Recipient!),
             Message = messageText, Encoding = estimate.Encoding, EstimatedSegmentCount = estimate.Count,
             EstimatedCostMinorUnits = EstimateCost(provider, estimate.Count),
             Currency = provider.Currency, ProviderId = provider.Id, CreatedAt = now, ExpiresAt = expires,

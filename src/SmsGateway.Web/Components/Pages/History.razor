@@ -1,28 +1,34 @@
 @page "/admin/messages"
+@using SmsGateway.Application.Queue
 @attribute [Authorize(Policy = AdminAuthentication.Policy)]
 @inject MessageQueries Messages
 @inject AdminQueries Queries
 @inject GatewayDbContext Db
-@inject NavigationManager Navigation
+@inject AdminFilters Filters
 
 <PageTitle>Historia SMS - SMS Gateway</PageTitle>
 <h1>Historia SMS</h1>
-<form class="card form-grid" method="get" action="/admin/messages">
-    <label>Od dnia UTC<input type="date" name="from" value="@From" /></label>
-    <label>Do dnia UTC<input type="date" name="to" value="@To" /></label>
+<form class="card form-grid" method="post" action="/admin/message-filter">
+    <AntiforgeryToken />
+    <label>Od dnia UTC<input type="date" name="from" value="@(selection?.From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))" /></label>
+    <label>Do dnia UTC<input type="date" name="to" value="@(selection?.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))" /></label>
     <label>Aplikacja<select name="application"><option value="">Wszystkie</option>
-        @foreach (var app in applications) { <option value="@app.Id" selected="@(ParseId(Application) == app.Id)">@app.Name</option> }
+        @foreach (var app in applications) { <option value="@app.Id" selected="@(selection?.Application == app.Id)">@app.Name</option> }
     </select></label>
     <label>Dostawca<select name="provider"><option value="">Wszyscy</option>
-        @foreach (var provider in providers) { <option value="@provider.Id" selected="@(ParseId(Provider) == provider.Id)">@provider.Name</option> }
+        @foreach (var provider in providers) { <option value="@provider.Id" selected="@(selection?.Provider == provider.Id)">@provider.Name</option> }
     </select></label>
     <label>Status<select name="status"><option value="">Wszystkie</option>
-        @foreach (var status in Enum.GetValues<SmsStatus>()) { <option value="@status" selected="@(Status == status.ToString())">@Display.Status(status)</option> }
+        @foreach (var status in Enum.GetValues<SmsStatus>()) { <option value="@status" selected="@(selection?.Status == status)">@Display.Status(status)</option> }
     </select></label>
-    <label>Odbiorca<input type="search" name="recipient" value="@Recipient" /></label>
-    <label>Treść<input type="search" name="text" value="@Text" /></label>
+    <label>Odbiorca<input type="search" name="recipient" value="@selection?.Recipient" /></label>
+    <label>Treść<input type="search" name="text" value="@selection?.Text" /></label>
     <div class="actions"><button type="submit">Filtruj</button><a href="/admin/messages">Wyczyść</a></div>
 </form>
+@if (filterError is not null)
+{
+    <p class="card" role="alert">@filterError</p>
+}
 @if (result is { } history)
 {
     <div class="section-head"><p>@history.Total wiadomości</p><a class="button secondary" href="@ExportUrl()">Eksport CSV</a></div>
@@ -53,15 +59,12 @@
 
 @code {
     [SupplyParameterFromQuery] public string? Page { get; set; }
-    [SupplyParameterFromQuery] public string? Application { get; set; }
-    [SupplyParameterFromQuery] public string? Provider { get; set; }
-    [SupplyParameterFromQuery] public string? Status { get; set; }
-    [SupplyParameterFromQuery] public string? From { get; set; }
-    [SupplyParameterFromQuery] public string? To { get; set; }
-    [SupplyParameterFromQuery] public string? Recipient { get; set; }
-    [SupplyParameterFromQuery] public string? Text { get; set; }
+    [SupplyParameterFromQuery] public string? Filter { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
 
     private Page<SmsMessage>? result;
+    private HistoryFilter? selection;
+    private string? filterError;
     private ClientApplication[] applications = [];
     private SmsProvider[] providers = [];
 
@@ -69,14 +72,20 @@
     {
         applications = await Db.ClientApplications.AsNoTracking().OrderBy(x => x.Name).ToArrayAsync();
         providers = await Db.SmsProviders.AsNoTracking().OrderBy(x => x.Name).ToArrayAsync();
-        var status = Enum.TryParse<SmsStatus>(Status, out var selected) ? selected : (SmsStatus?)null;
-        result = await Messages.PaginateAsync(Queries.History(new(ParseId(Application), ParseId(Provider), status, ParseDay(From), ParseDay(To), Recipient, Text)),
-            int.TryParse(Page, out var number) ? number : null, null, CancellationToken.None);
+        try
+        {
+            selection = Filters.Read(HttpContext.User, Filter);
+            result = await Messages.PaginateAsync(Queries.History(selection),
+                int.TryParse(Page, out var number) ? number : null, null, HttpContext.RequestAborted);
+        }
+        catch (GatewayException error)
+        {
+            result = null;
+            filterError = error.Message;
+        }
     }
 
-    private string PageUrl(int value) => Navigation.GetUriWithQueryParameter("page", value);
-    private string ExportUrl() => "/admin/messages/export" + new Uri(Navigation.Uri).Query;
-    private static Guid? ParseId(string? value) => Guid.TryParse(value, out var id) ? id : null;
-    private static DateOnly? ParseDay(string? value) =>
-        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
+    private string PageUrl(int value) => "/admin/messages?page=" + value.ToString(CultureInfo.InvariantCulture) + FilterQuery("&");
+    private string ExportUrl() => "/admin/messages/export" + FilterQuery("?");
+    private string FilterQuery(string separator) => string.IsNullOrEmpty(Filter) ? "" : separator + "filter=" + Uri.EscapeDataString(Filter);
 }

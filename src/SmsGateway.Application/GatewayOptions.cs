@@ -6,6 +6,7 @@ public sealed class GatewayOptions
 {
     public string DataDirectory { get; set; } = "";
     public string KeyDirectory { get; set; } = "";
+    public string FingerprintKeyFile { get; set; } = "";
     public string DatabaseFile { get; set; } = "";
     public int DatabaseTimeoutSeconds { get; set; }
     public bool ApplyMigrationsOnStartup { get; set; }
@@ -27,6 +28,7 @@ public sealed class GatewayOptions
     public int MaxExportRows { get; set; }
     public int MaxRequestBytes { get; set; }
     public int ApiRequestsPerMinute { get; set; }
+    public int IpRequestsPerMinute { get; set; }
     public int LoginRequestsPerMinute { get; set; }
     public int AdminSessionMinutes { get; set; }
     public int AdminLockoutMinutes { get; set; }

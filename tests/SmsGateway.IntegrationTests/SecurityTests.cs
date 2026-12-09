@@ -1,0 +1,88 @@
+using System.Net;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using SmsGateway.Domain;
+using SmsGateway.Infrastructure.Administration;
+using SmsGateway.Infrastructure.Persistence;
+using SmsGateway.Infrastructure.Queue;
+
+namespace SmsGateway.IntegrationTests;
+
+public sealed class SecurityTests
+{
+    [Fact]
+    public async Task BeforeAuthenticationRequestsAreSizeAndRateLimited()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var gateway = QueueTests.EnabledGateway();
+        gateway.Overrides["Gateway:IpRequestsPerMinute"] = "1";
+        using var client = gateway.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using var oversized = await client.PostAsync("/api/v1/messages", new StringContent(new string('x', 65537)), ct);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
+        using var unauthorized = await client.GetAsync("/api/v1/messages", ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+        Assert.Contains("frame-ancestors 'none'", unauthorized.Headers.GetValues("Content-Security-Policy").Single());
+        using var rateLimited = await client.GetAsync("/api/v1/messages", ct);
+        Assert.Equal(HttpStatusCode.TooManyRequests, rateLimited.StatusCode);
+        Assert.NotNull(rateLimited.Headers.RetryAfter);
+    }
+
+    [Fact]
+    public async Task OnlyConfiguredReverseProxyCanForwardHttps()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var gateway = new GatewayFactory();
+        gateway.Overrides["Gateway:TrustedProxies:0"] = "192.0.2.10";
+        var denied = await ForwardedAsync("192.0.2.20");
+        Assert.Equal(StatusCodes.Status403Forbidden, denied.Response.StatusCode);
+        var allowed = await ForwardedAsync("192.0.2.10");
+        Assert.Equal(StatusCodes.Status200OK, allowed.Response.StatusCode);
+
+        Task<HttpContext> ForwardedAsync(string address) => gateway.Server.SendAsync(context =>
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Parse(address);
+            context.Request.Scheme = "http";
+            context.Request.Method = "GET";
+            context.Request.Path = "/admin/login";
+            context.Request.Headers["X-Forwarded-Proto"] = "https";
+            context.Request.Headers["X-Forwarded-For"] = "192.0.2.1";
+        }, ct);
+    }
+
+    [Fact]
+    public async Task RetentionRemovesContentAndKeepsCurrentAccountingAndIdempotency()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var gateway = QueueTests.EnabledGateway();
+        var app = await QueueTests.CreateApplicationAsync(gateway, ct);
+        var pendingRequest = QueueTests.Command(app, "pending");
+        var unknownRequest = QueueTests.Command(app, "unknown");
+        Guid unknownId;
+        await using (var scope = gateway.Services.CreateAsyncScope())
+        {
+            var queue = scope.ServiceProvider.GetRequiredService<SmsQueue>();
+            unknownId = (await queue.EnqueueAsync(unknownRequest, ct)).Message.Id;
+            var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+            var past = DateTime.UtcNow.AddDays(-31);
+            await db.SmsMessages.Where(row => row.Id == unknownId).ExecuteUpdateAsync(setters => setters
+                .SetProperty(row => row.Status, SmsStatus.Unknown).SetProperty(row => row.CreatedAt, past), ct);
+            await queue.EnqueueAsync(pendingRequest, ct);
+        }
+
+        await using var after = gateway.Services.CreateAsyncScope();
+        var result = await after.ServiceProvider.GetRequiredService<RetentionService>().ApplyAsync("fixture", ct);
+        Assert.Equal(1, result.Redacted);
+        Assert.Equal(0, result.Removed);
+        var duplicate = await after.ServiceProvider.GetRequiredService<SmsQueue>().EnqueueAsync(unknownRequest, ct);
+        Assert.True(duplicate.AlreadyExisted);
+        Assert.Equal(unknownId, duplicate.Message.Id);
+        Assert.Null(duplicate.Message.Message);
+        Assert.Null(duplicate.Message.Recipient);
+        Assert.True(duplicate.Message.CountsTowardQuota);
+        var stored = await after.ServiceProvider.GetRequiredService<GatewayDbContext>().SmsMessages.AsNoTracking()
+            .SingleAsync(x => x.IdempotencyKey == pendingRequest.Key, ct);
+        Assert.Equal(pendingRequest.Text, stored.Message);
+    }
+}

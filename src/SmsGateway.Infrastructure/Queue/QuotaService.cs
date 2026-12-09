@@ -3,10 +3,11 @@ using SmsGateway.Application;
 using SmsGateway.Application.Queue;
 using SmsGateway.Domain;
 using SmsGateway.Infrastructure.Persistence;
+using SmsGateway.Infrastructure.Security;
 
 namespace SmsGateway.Infrastructure.Queue;
 
-public sealed class QuotaService(GatewayDbContext db, GatewayOptions options)
+public sealed class QuotaService(GatewayDbContext db, GatewayOptions options, PrivacyHashes hashes)
 {
     public GatewayException? CheckRoute(SmsProvider provider, GatewaySettings settings, string recipient)
     {
@@ -79,14 +80,17 @@ public sealed class QuotaService(GatewayDbContext db, GatewayOptions options)
         return (daily, monthly);
     }
 
-    private static async Task<bool> RecipientLimitExceededAsync(IQueryable<SmsMessage> messages, SmsMessage candidate,
+    private async Task<bool> RecipientLimitExceededAsync(IQueryable<SmsMessage> messages, SmsMessage candidate,
         DateTime time, int windowSeconds, int limit, CancellationToken ct)
     {
         if (limit == 0)
             return true;
         var from = time.AddSeconds(-windowSeconds);
         var to = time.AddSeconds(windowSeconds);
-        var times = await messages.Where(row => row.RecipientFingerprint == candidate.RecipientFingerprint &&
+        var legacyHash = PrivacyHashes.LegacyRecipient(candidate.Recipient!);
+        var recipientHash = hashes.Protect("recipient", candidate.Recipient!);
+        var times = await messages.Where(row => (row.RecipientFingerprint == recipientHash ||
+                row.RecipientFingerprint == legacyHash) &&
                 row.AccountingAt > from && row.AccountingAt < to)
             .OrderBy(row => row.AccountingAt).Select(row => row.AccountingAt).ToArrayAsync(ct);
         if (times.Length < limit)

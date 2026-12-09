@@ -30,6 +30,12 @@ public static class AdminEndpoints
         }).RequireAuthorization(AdminAuthentication.Policy).ExcludeFromDescription();
         var group = app.MapGroup("/admin").RequireAuthorization(AdminAuthentication.Policy).ExcludeFromDescription();
         group.MapPost("/action/{action}", HandleActionAsync);
+        group.MapPost("/message-filter", async (HttpContext context, IAntiforgery csrf, AdminFilters filters, CancellationToken ct) =>
+        {
+            await csrf.ValidateRequestAsync(context);
+            var token = filters.Protect(context.User, await context.Request.ReadFormAsync(ct));
+            return Results.Redirect("/admin/messages?filter=" + Uri.EscapeDataString(token));
+        });
         group.MapGet("/messages/export", ExportAsync);
     }
 
@@ -53,7 +59,7 @@ public static class AdminEndpoints
 
     private static async Task<IResult> HandleActionAsync(string action, HttpContext context, IAntiforgery csrf,
         AdminStore admin, ApiCredentials credentials, SmsQueue queue, GatewayDbContext db, GatewayOptions options,
-        SmsProviderRegistry registry, CancellationToken ct)
+        SmsProviderRegistry registry, RetentionService retention, CancellationToken ct)
     {
         await csrf.ValidateRequestAsync(context);
         var form = await context.Request.ReadFormAsync(ct);
@@ -107,6 +113,9 @@ public static class AdminEndpoints
                 case "settings":
                     await admin.SaveSettingsAsync(ReadSettings(form), actor, ct);
                     break;
+                case "retention":
+                    var result = await retention.ApplyAsync(actor, ct);
+                    return Notice(action, $"Usunięto treść i numer z {result.Redacted} wiadomości. Wyczyszczono {result.Removed} wpisów historii.");
                 default:
                     return Results.NotFound();
             }
@@ -123,11 +132,10 @@ public static class AdminEndpoints
     }
 
     private static async Task<IResult> ExportAsync(
-        HttpContext context, AdminQueries queries, AdminStore admin, GatewayOptions options,
-        Guid? application, Guid? provider, SmsStatus? status, DateOnly? from, DateOnly? to,
-        string? recipient, string? text, CancellationToken ct)
+        HttpContext context, AdminQueries queries, AdminStore admin, GatewayOptions options, AdminFilters filters,
+        string? filter, CancellationToken ct)
     {
-        var rows = await queries.History(new HistoryFilter(application, provider, status, from, to, recipient, text))
+        var rows = await queries.History(filters.Read(context.User, filter))
             .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).Take(options.MaxExportRows).ToListAsync(ct);
         var csv = new StringBuilder("id,utworzono_utc,aplikacja,odbiorca,tresc,dostawca,status,segmenty,koszt,waluta,proby\r\n");
         foreach (var row in rows)
@@ -175,7 +183,7 @@ public static class AdminEndpoints
         var path = action switch
         {
             "provider" or "provider-health" or "test-sms" => "/admin/providers",
-            "settings" or "policy" => "/admin/settings",
+            "settings" or "policy" or "retention" => "/admin/settings",
             _ => "/admin/applications"
         };
         return Results.Redirect($"{path}?notice={Uri.EscapeDataString(message)}");
