@@ -17,6 +17,8 @@ public sealed class GatewayOptions
     public int ProviderTimeoutSeconds { get; set; }
     public int ProviderMaxResponseBytes { get; set; }
     public int PollStatusSeconds { get; set; }
+    public int WebhookMaxAgeSeconds { get; set; }
+    public int WebhookClockSkewSeconds { get; set; }
     public int RetentionCheckSeconds { get; set; }
     public int HistoryRetentionDays { get; set; }
     public int BatchSize { get; set; }

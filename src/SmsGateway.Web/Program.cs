@@ -65,9 +65,12 @@ builder.Services.AddSingleton<SmsProviderRegistry>();
 builder.Services.AddSingleton<SmsProviderResolver>();
 builder.Services.AddScoped<SmsQueue>();
 builder.Services.AddScoped<SmsDispatcher>();
+builder.Services.AddScoped<DeliveryReconciler>();
+builder.Services.AddScoped<ProviderPolling>();
 builder.Services.AddScoped<MessageQueries>();
 builder.Services.AddScoped<ApiCredentials>();
 builder.Services.AddHostedService<QueueWorker>();
+builder.Services.AddHostedService<ProviderStatusWorker>();
 builder.Services.AddAuthentication()
     .AddScheme<AuthenticationSchemeOptions, ClientAuthentication>(ClientAuthentication.ApiScheme, _ => { })
     .AddScheme<AuthenticationSchemeOptions, ClientAuthentication>(ClientAuthentication.BasicScheme, _ => { });
@@ -124,6 +127,7 @@ app.MapHealthChecks("/health/ready");
 app.MapOpenApi();
 app.MapMessages();
 app.MapAndroidMessages();
+app.MapProviderWebhooks();
 app.MapRazorComponents<App>();
 await app.RunAsync();
 return 0;

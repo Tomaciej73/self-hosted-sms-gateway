@@ -17,3 +17,7 @@ POST zwraca **202** oraz nagłówek Location. Powtórzenie z tym samym żądanie
 ## Zgodność z KoleoWatch
 
 Ustaw adres HTTPS zakończony **/3rdparty/v1/messages**. Dla Basic Auth użyj prefiksu klucza jako loginu i pełnego klucza jako hasła. POST przyjmuje id, textMessage.text, phoneNumbers z jednym odbiorcą oraz ttl. GET /3rdparty/v1/messages/{id} zwraca stan własnej wiadomości pod identyfikatorem klienta. POST duplikatu zwraca 409 z semantyką SMSGate. Warstwa zgodności obsługuje podzbiór używany przez KoleoWatch. Stan Unknown pozostaje widoczny jako Pending w tym adapterze, ponieważ protokół SMSGate nie ma osobnego odpowiednika.
+
+## Statusy od dostawców
+
+Worker uzgadnia statusy i utrwala pozycję pollingu tylko dla adapterów z odpowiednią funkcją. Endpoint POST /webhooks/{providerId} weryfikuje HMAC na surowych bajtach, a opcjonalny poprzedni sekret wygasa w ustawionym czasie. Aktywacja wymaga adaptera z potwierdzonym formatem zdarzeń. Obecnie endpoint dla SMSIK zwraca 404, a statusy w testach potwierdza polling Mock.
