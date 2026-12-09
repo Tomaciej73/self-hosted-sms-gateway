@@ -1,0 +1,15 @@
+.git
+.vs
+.env*
+.local
+.data
+secrets
+backups
+**/bin
+**/obj
+**/TestResults
+**/*.db*
+**/*.sqlite*
+**/*.pfx
+**/*.key
+tests
