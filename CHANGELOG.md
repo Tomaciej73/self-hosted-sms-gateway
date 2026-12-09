@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Zweryfikowano integrację rzeczywistego klienta KoleoWatch po HTTPS z bramką Mock i opisano konfigurację.
 - Dodano konfigurację trwałych wolumenów, plików sekretów i kopii SQLite z odtworzeniem w trybie wstrzymanej wysyłki.
 - Dodano retencję historii, ochronę danych wyszukiwania, nagłówki bezpieczeństwa i konfigurację zaufanych proxy.
 - Dodano budżety, limity globalne i per aplikacja, reguły odbiorców oraz weryfikację segmentów GSM-7 i UTF-16.
