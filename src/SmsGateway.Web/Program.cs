@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using SmsGateway.Application;
+using SmsGateway.Application.Providers;
 using SmsGateway.Infrastructure.Persistence;
+using SmsGateway.Infrastructure.Providers;
 using SmsGateway.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args.Where(argument => argument is not ("--probe" or "--migrate-only")).ToArray());
@@ -36,6 +38,9 @@ builder.Services.AddSingleton(services => new StoragePaths(
 builder.Services.AddDbContext<GatewayDbContext>((services, options) =>
     options.UseSqlite(services.GetRequiredService<StoragePaths>().ConnectionString));
 builder.Services.AddScoped<DatabaseBootstrap>();
+builder.Services.AddSingleton<ISmsProvider, MockSmsProvider>();
+builder.Services.AddSingleton<SmsProviderRegistry>();
+builder.Services.AddSingleton<SmsProviderResolver>();
 
 var app = builder.Build();
 if (args.Contains("--migrate-only") || app.Services.GetRequiredService<GatewayOptions>().ApplyMigrationsOnStartup)
