@@ -25,7 +25,7 @@ Ustaw `SMS_GATEWAY_SECRETS_HOST_DIR` na własny katalog poza katalogiem roboczym
 | --- | --- |
 | `Gateway__Bootstrap__UserName` | Nazwa pierwszego administratora. |
 | `Gateway__Bootstrap__Password` | Jego unikalne, długie hasło. |
-| `Gateway__Credentials__smsik__ApiKey` | Klucz dostawcy z panelu SMSIK, potrzebny tylko do rzeczywistej integracji. |
+| `Gateway__Credentials__smsik__ApiKey` | Klucz SMSIK w konfiguracji serwerowej. Nową integrację możesz skonfigurować bezpośrednio w [panelu bramki](smsik.md#konfiguracja-w-panelu). |
 
 ```bash
 docker compose -f compose.yaml -f compose.secrets.example.yaml run --rm --no-deps gateway --bootstrap-admin

@@ -46,6 +46,7 @@ public sealed class SmsMessage
     public DateTime AccountingAt { get; set; }
     public bool CountsTowardQuota { get; set; }
     public bool IsSimulated { get; set; }
+    public bool IsStandaloneTest { get; set; }
 }
 
 public sealed class SmsDeliveryAttempt

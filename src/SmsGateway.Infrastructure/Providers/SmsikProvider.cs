@@ -18,16 +18,15 @@ public sealed class SmsikProvider(
 
     public string? ConfigurationProblem(SmsProvider provider)
     {
-        if (!options.Smsik.ContractApproved)
+        if (provider.ProtectedApiKey is null && !options.Smsik.ContractApproved)
             return "smsik_contract_not_approved";
         // The confirmed SMSIK profile reports prices in Polish grosze.
         if (provider.Currency != "PLN")
             return "smsik_currency_mismatch";
         if (!IsAllowedBaseUrl(provider.BaseUrl, options.Smsik.AllowedHosts))
             return "smsik_base_url_rejected";
-        if (!ProviderIdentity.IsCredentialReference(provider.CredentialReference) ||
-            string.IsNullOrWhiteSpace(secrets.Get(provider.CredentialReference, "ApiKey")))
-            return "smsik_api_key_missing";
+        if (string.IsNullOrWhiteSpace(secrets.GetApiKey(provider)))
+            return provider.ProtectedApiKey is null ? "smsik_api_key_missing" : "smsik_api_key_unreadable";
         return null;
     }
 
@@ -42,7 +41,7 @@ public sealed class SmsikProvider(
     public async Task<SmsProviderSendResult> SendAsync(
         SmsProvider provider, SmsProviderSendRequest request, CancellationToken cancellationToken)
     {
-        if (!options.AllowLiveProviders)
+        if (provider.ProtectedApiKey is null && !options.AllowLiveProviders)
             throw new SmsProviderException(ProviderFailureKind.Configuration, "live_sending_disabled", "Wysyłka na żywo jest wyłączona.");
         if (!ProviderIdentity.IsE164(request.Recipient) || request.Recipient.Length != options.Smsik.RecipientLength ||
             !options.Smsik.RecipientPrefixes.Any(prefix => request.Recipient.StartsWith(prefix, StringComparison.Ordinal)) ||
@@ -102,8 +101,8 @@ public sealed class SmsikProvider(
         if (ConfigurationProblem(provider) is { } problem)
             throw new SmsProviderException(ProviderFailureKind.Configuration, problem, "Zweryfikuj konfigurację SMSIK.");
 
-        var key = secrets.Get(provider.CredentialReference, "ApiKey")!;
-        if (key.Any(character => char.IsControl(character) || char.IsWhiteSpace(character)))
+        var key = secrets.GetApiKey(provider);
+        if (key is null || key.Any(character => char.IsControl(character) || char.IsWhiteSpace(character)))
             throw new SmsProviderException(ProviderFailureKind.Configuration, "smsik_api_key_invalid", "Klucz SMSIK ma nieprawidłowy format.");
 
         var uri = new Uri(new Uri(provider.BaseUrl!.TrimEnd('/') + "/"), path);

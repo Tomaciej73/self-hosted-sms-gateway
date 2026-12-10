@@ -49,6 +49,7 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
             entity.HasIndex(x => x.Name).IsUnique();
             entity.Property(x => x.Type).HasMaxLength(32);
             entity.Property(x => x.CredentialReference).HasMaxLength(64);
+            entity.Property(x => x.ApiKeyPreview).HasMaxLength(10);
             entity.Property(x => x.BaseUrl).HasMaxLength(512);
             entity.Property(x => x.Currency).HasMaxLength(3);
         });

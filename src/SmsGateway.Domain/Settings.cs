@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SmsGateway.Domain;
 
 public sealed class SmsProvider
@@ -9,6 +11,8 @@ public sealed class SmsProvider
     public int Priority { get; set; }
     public string? BaseUrl { get; set; }
     public string? CredentialReference { get; set; }
+    [JsonIgnore] public string? ProtectedApiKey { get; set; }
+    [JsonIgnore] public string? ApiKeyPreview { get; set; }
     public long? SegmentPriceMinorUnits { get; set; }
     public string Currency { get; set; } = "";
     public DateTime CreatedAt { get; set; }

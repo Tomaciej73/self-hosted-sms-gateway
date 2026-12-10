@@ -9,7 +9,8 @@ using SmsGateway.Infrastructure.Queue;
 
 namespace SmsGateway.Infrastructure.Administration;
 
-public sealed class AdminStore(GatewayDbContext db, GatewayOptions options, SmsProviderRegistry registry, TimeProvider clock)
+public sealed class AdminStore(GatewayDbContext db, GatewayOptions options, SmsProviderRegistry registry,
+    SmsProviderResolver resolver, ProviderSecrets secrets, TimeProvider clock)
 {
     public async Task SaveApplicationAsync(
         Guid? id, string name, string description, bool enabled, string actor, CancellationToken ct)
@@ -66,7 +67,7 @@ public sealed class AdminStore(GatewayDbContext db, GatewayOptions options, SmsP
         await tx.CommitAsync(ct);
     }
 
-    public async Task SaveProviderAsync(SmsProvider input, string actor, CancellationToken ct)
+    public async Task SaveProviderAsync(SmsProvider input, string actor, CancellationToken ct, string? apiKey = null)
     {
         input.Name = input.Name.Trim();
         var implementation = registry.Find(input.Type);
@@ -76,6 +77,8 @@ public sealed class AdminStore(GatewayDbContext db, GatewayOptions options, SmsP
             throw SubmissionRules.Invalid("invalid_credential_reference", "Nieprawidłowa nazwa konfiguracji klucza.");
         if (input.Type == SmsikProvider.ClientName && !SmsikProvider.IsAllowedBaseUrl(input.BaseUrl, options.Smsik.AllowedHosts))
             throw SubmissionRules.Invalid("invalid_provider_url", "Podaj zatwierdzony adres HTTPS SMSIK.");
+        if (apiKey is not null && input.Type != SmsikProvider.ClientName)
+            throw SubmissionRules.Invalid("provider_key_unsupported", "Klucz API SMSIK przypisz do dostawcy SMSIK.");
 
         var now = clock.GetUtcNow().UtcDateTime;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -87,7 +90,8 @@ public sealed class AdminStore(GatewayDbContext db, GatewayOptions options, SmsP
             : await db.SmsProviders.FindAsync([input.Id], ct) ?? throw Missing("Dostawca");
         if (provider.Type != input.Type)
             throw SubmissionRules.Invalid("provider_type_immutable", "Dla innego typu utwórz nowego dostawcę.");
-        if (!isNew && (provider.BaseUrl != input.BaseUrl || provider.CredentialReference != input.CredentialReference) &&
+        var credentialReference = input.CredentialReference ?? provider.CredentialReference;
+        if (!isNew && (provider.BaseUrl != input.BaseUrl || provider.CredentialReference != credentialReference) &&
             await db.SmsMessages.AnyAsync(x => x.ProviderId == provider.Id &&
                 x.Status != SmsStatus.Cancelled && x.Status != SmsStatus.Expired, ct))
             throw new GatewayException(GatewayError.Conflict, "provider_has_history",
@@ -96,10 +100,12 @@ public sealed class AdminStore(GatewayDbContext db, GatewayOptions options, SmsP
         provider.Enabled = input.Enabled;
         provider.Priority = input.Priority;
         provider.BaseUrl = implementation.IsSimulation ? null : input.BaseUrl;
-        provider.CredentialReference = implementation.IsSimulation ? null : input.CredentialReference;
+        provider.CredentialReference = implementation.IsSimulation ? null : credentialReference;
         provider.SegmentPriceMinorUnits = input.SegmentPriceMinorUnits;
         provider.Currency = options.Currency;
         provider.UpdatedAt = now;
+        if (apiKey is not null)
+            secrets.SetApiKey(provider, apiKey);
         if (isNew)
             db.SmsProviders.Add(provider);
         QueueTransitions.Audit(db, "admin", actor, "provider_updated", "provider", provider.Id.ToString(), now);
@@ -115,10 +121,11 @@ public sealed class AdminStore(GatewayDbContext db, GatewayOptions options, SmsP
             input.RetryBaseSeconds <= 0 || input.RetryMaxSeconds < input.RetryBaseSeconds ||
             !ValidPrefixes(input.AllowedRecipientPrefixes) || !ValidPrefixes(input.BlockedRecipientPrefixes))
             throw SubmissionRules.Invalid("invalid_settings", "Sprawdź zakresy TTL, ponowień, retencji, kolejki i prefiksy numerów.");
-        if (input.SendingEnabled && !input.DryRun && !options.AllowLiveProviders)
-            throw SubmissionRules.Invalid("live_sending_disabled", "Wysyłka na żywo wymaga autoryzacji w konfiguracji serwera.");
-
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (input.SendingEnabled && !input.DryRun && !options.AllowLiveProviders &&
+            resolver.Resolve(await db.SmsProviders.AsNoTracking().ToListAsync(ct), dryRun: false) is null)
+            throw SubmissionRules.Invalid("live_sending_disabled", "Włącz dostawcę SMSIK z zapisanym kluczem API.");
+
         var settings = await db.GatewaySettings.SingleAsync(ct);
         input.Id = settings.Id;
         db.Entry(settings).CurrentValues.SetValues(input);

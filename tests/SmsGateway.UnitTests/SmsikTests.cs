@@ -137,7 +137,8 @@ public sealed class SmsikTests
             };
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(
                 new Dictionary<string, string?> { ["Gateway:Credentials:fixture:ApiKey"] = "fixture-secret" }).Build();
-            Provider = new SmsikProvider(this, options, new ProviderSecrets(configuration), TimeProvider.System);
+            var secrets = new ProviderSecrets(configuration, new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
+            Provider = new SmsikProvider(this, options, secrets, TimeProvider.System);
         }
 
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);

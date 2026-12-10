@@ -3,13 +3,123 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using SmsGateway.Application.Queue;
+using SmsGateway.Domain;
+using SmsGateway.Infrastructure.Persistence;
+using SmsGateway.Infrastructure.Providers;
+using SmsGateway.Infrastructure.Queue;
 using SmsGateway.Web.Admin;
 
 namespace SmsGateway.IntegrationTests;
 
 public sealed class AdminTests
 {
+    [Fact]
+    public async Task AdminCanSaveRotateAndTestSmsikWhileClientSendingIsPaused()
+    {
+        await using var factory = new GatewayFactory();
+        using var smsik = new SmsikHandler();
+        factory.ConfigureFixtureServices = services =>
+            services.AddHttpClient(SmsikProvider.ClientName).ConfigurePrimaryHttpMessageHandler(() => smsik);
+        var password = $"Aa1!{Convert.ToHexString(RandomNumberGenerator.GetBytes(18))}";
+        var key = $"sk_live_{Convert.ToHexString(RandomNumberGenerator.GetBytes(18))}";
+        var rotated = $"sk_live_{Convert.ToHexString(RandomNumberGenerator.GetBytes(18))}";
+        factory.Overrides["Gateway:Bootstrap:UserName"] = "fixture-admin";
+        factory.Overrides["Gateway:Bootstrap:Password"] = password;
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false
+        });
+        var ct = TestContext.Current.CancellationToken;
+        await using var scope = factory.Services.CreateAsyncScope();
+        await AdminAuthentication.BootstrapAsync(scope.ServiceProvider, ct);
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var provider = await db.SmsProviders.AsNoTracking().SingleAsync(x => x.Type == SmsikProvider.ClientName, ct);
+        var application = new ClientApplication { Id = Guid.NewGuid(), Name = "Fixture", Enabled = true };
+        db.ClientApplications.Add(application);
+        await db.SaveChangesAsync(ct);
+
+        var login = await client.GetStringAsync("/admin/login", ct);
+        using var signedIn = await SubmitAsync(client, "/admin/sign-in", login,
+            new() { ["username"] = "fixture-admin", ["password"] = password });
+        Assert.Equal("/admin", signedIn.Headers.Location?.OriginalString);
+
+        var form = new Dictionary<string, string>
+        {
+            ["id"] = provider.Id.ToString(), ["type"] = provider.Type, ["name"] = provider.Name,
+            ["baseUrl"] = provider.BaseUrl!, ["enabled"] = "true", ["priority"] = "10", ["segmentPrice"] = "1",
+            ["apiKey"] = key
+        };
+        var page = await client.GetStringAsync("/admin/providers", ct);
+        using var saved = await SubmitAsync(client, "/admin/action/provider", page, form);
+        Assert.Equal("/admin/providers", saved.Headers.Location?.OriginalString);
+        page = await client.GetStringAsync("/admin/providers", ct);
+        Assert.Contains(key[..10], page);
+        Assert.DoesNotContain(key, page);
+        var stored = await db.SmsProviders.AsNoTracking().SingleAsync(x => x.Id == provider.Id, ct);
+        var protectedKey = Assert.IsType<string>(stored.ProtectedApiKey);
+        Assert.NotEmpty(protectedKey);
+        Assert.DoesNotContain(key, protectedKey);
+
+        form["apiKey"] = "";
+        using var edit = await SubmitAsync(client, "/admin/action/provider", page, form);
+        Assert.Equal("/admin/providers", edit.Headers.Location?.OriginalString);
+        using var health = await SubmitAsync(client, "/admin/action/provider-health", page, new()
+        {
+            ["providerId"] = provider.Id.ToString()
+        });
+        Assert.Equal("/admin/providers", health.Headers.Location?.OriginalString);
+        Assert.Equal((HttpMethod.Get, key), Assert.Single(smsik.Requests));
+
+        form["apiKey"] = rotated;
+        using var rotation = await SubmitAsync(client, "/admin/action/provider", page, form);
+        Assert.Equal("/admin/providers", rotation.Headers.Location?.OriginalString);
+        page = await client.GetStringAsync("/admin/providers", ct);
+        Assert.Contains(rotated[..10], page);
+        Assert.DoesNotContain(rotated, page);
+        var test = new Dictionary<string, string>
+        {
+            ["providerId"] = provider.Id.ToString(), ["applicationId"] = application.Id.ToString(),
+            ["recipient"] = SmsikHandler.Recipient, ["message"] = "SMSIK test"
+        };
+        using var unconfirmed = await SubmitAsync(client, "/admin/action/test-sms", page, test);
+        Assert.Equal("/admin/providers", unconfirmed.Headers.Location?.OriginalString);
+        Assert.False(await db.SmsMessages.AnyAsync(ct));
+
+        test["confirm"] = "true";
+        using var queued = await SubmitAsync(client, "/admin/action/test-sms", page, test);
+        Assert.Equal("/admin/providers", queued.Headers.Location?.OriginalString);
+        var pending = await db.SmsMessages.AsNoTracking().SingleAsync(ct);
+        Assert.True(pending.IsStandaloneTest);
+        Assert.False(pending.IsSimulated);
+        var settings = await db.GatewaySettings.AsNoTracking().SingleAsync(ct);
+        Assert.False(settings.SendingEnabled);
+        Assert.True(settings.DryRun);
+        var queue = scope.ServiceProvider.GetRequiredService<SmsQueue>();
+        var blocked = await Assert.ThrowsAsync<GatewayException>(() => queue.EnqueueAsync(
+            new SubmitSms(application.Id, "client-test", SmsikHandler.Recipient, "Client message"), ct));
+        Assert.Equal("sending_disabled", blocked.Code);
+        var dispatcher = scope.ServiceProvider.GetRequiredService<SmsDispatcher>();
+        Assert.True(await dispatcher.DispatchOneAsync(ct));
+        Assert.Equal((HttpMethod.Post, rotated), smsik.Requests[1]);
+        var sent = await db.SmsMessages.AsNoTracking().SingleAsync(ct);
+        Assert.Equal(SmsStatus.Accepted, sent.Status);
+
+        var mock = await db.SmsProviders.AsNoTracking().SingleAsync(x => x.Type == "mock", ct);
+        test["providerId"] = mock.Id.ToString();
+        test.Remove("confirm");
+        using var simulated = await SubmitAsync(client, "/admin/action/test-sms", page, test);
+        Assert.Equal("/admin/providers", simulated.Headers.Location?.OriginalString);
+        Assert.True(await dispatcher.DispatchOneAsync(ct));
+        var mockMessage = await db.SmsMessages.AsNoTracking().SingleAsync(x => x.ProviderId == mock.Id, ct);
+        Assert.True(mockMessage.IsSimulated);
+        Assert.Equal(SmsStatus.Accepted, mockMessage.Status);
+        Assert.Equal(2, smsik.Requests.Count);
+    }
+
     [Fact]
     public async Task AdminSignsInWithCsrfAndCanCreateAnApplicationAndExportItsHistory()
     {
@@ -156,5 +266,22 @@ public sealed class AdminTests
         var value = WebUtility.HtmlDecode(Regex.Match(html, $"name=\"{Regex.Escape(name)}\"[^>]*value=\"([^\"]+)\"").Groups[1].Value);
         Assert.NotEmpty(value);
         return value;
+    }
+
+    private sealed class SmsikHandler : HttpMessageHandler
+    {
+        public const string Recipient = "+48500100200";
+        public List<(HttpMethod Method, string Key)> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add((request.Method, Assert.Single(request.Headers.GetValues("X-API-Key"))));
+            Assert.Equal(request.Method == HttpMethod.Get ? "/api/v1/balance" : "/api/v1/sms/send",
+                request.RequestUri?.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new { id = 1, status = "queued", to_number = Recipient, price_grosze = 1 })
+            });
+        }
     }
 }

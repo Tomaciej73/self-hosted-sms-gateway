@@ -26,7 +26,7 @@ public sealed class SmsProviderResolver(SmsProviderRegistry registry, GatewayOpt
     {
         var implementation = registry.Find(provider.Type);
         return provider.Enabled && implementation is not null &&
-            implementation.IsSimulation == dryRun && (dryRun || options.AllowLiveProviders) &&
+            implementation.IsSimulation == dryRun && (dryRun || options.AllowLiveProviders || provider.ProtectedApiKey is not null) &&
             implementation.Capabilities.HasFlag(SmsProviderCapabilities.Send) &&
             implementation.ConfigurationProblem(provider) is null;
     }

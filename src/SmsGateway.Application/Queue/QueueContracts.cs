@@ -19,7 +19,7 @@ public sealed record SubmitSms(
     DateTimeOffset? ScheduledAt = null, DateTimeOffset? ExpiresAt = null, bool Transliterate = false);
 
 public sealed record QueueReceipt(SmsMessage Message, bool AlreadyExisted);
-public sealed record AdminSubmission(Guid ProviderId, string ActorId, bool ExpectedSimulation);
+public sealed record AdminSubmission(Guid ProviderId, string ActorId, bool ExpectedSimulation, bool Standalone = false);
 
 public sealed record DispatchLease(
     Guid MessageId, Guid Token, SmsProvider Provider, SmsProviderSendRequest Request);

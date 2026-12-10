@@ -12,7 +12,7 @@
         <h2>Wysyłka i retencja</h2>
         <form action="/admin/action/settings" method="post" class="form-grid">
             <AntiforgeryToken />
-            <label class="check"><input name="sending" type="checkbox" checked="@current.SendingEnabled" /> Wysyłka włączona</label>
+            <label class="check"><input name="sending" type="checkbox" checked="@current.SendingEnabled" /> Wysyłka z aplikacji włączona</label>
             <label class="check"><input name="dryRun" type="checkbox" checked="@current.DryRun" /> Symulacja (bez rzeczywistych SMS-ów)</label>
             <label class="check"><input name="transliteration" type="checkbox" checked="@current.AllowTransliteration" /> Zezwól na transliterację na żądanie</label>
             <label>Przechowywanie treści w dniach<input name="retention" type="number" min="1" max="@Options.HistoryRetentionDays" value="@current.RetentionDays" required /></label>

@@ -16,11 +16,20 @@ Publiczne OpenAPI potwierdza ścieżki statusu, salda i użycia, lecz ich odpowi
 
 Domyślna reguła odbiorcy odpowiada polskim numerom komórkowym z obecnego opisu SMSIK. Adresat w formacie E.164 ma `+48` i dziewięć cyfr, z pierwszą cyfrą 5, 6, 7 albo 8. Dodatkowe zakresy blokowane ustawisz w panelu. [Zakres obsługiwanych numerów SMSIK](https://www.smsik.pl/cennik)
 
-## Konfiguracja po zatwierdzeniu kontraktu
+## Konfiguracja w panelu
+
+1. Utwórz klucz API w panelu SMSIK i poczekaj na jego aktywację.
+2. W bramce otwórz **Dostawcy → SMSIK → Konfiguracja**. Wklej klucz, podaj cenę segmentu w groszach, zaznacz **Dostawca aktywny** i zapisz. Zachowaj adres bazowy SMSIK zgodny z OpenAPI.
+3. Kliknij **Sprawdź połączenie**. W sekcji **Test wysyłki** wybierz aplikację, wpisz własny numer E.164 i treść, potwierdź płatną wysyłkę i kliknij **Wyślij testowy SMS**. Wynik przyjęcia sprawdzisz w historii bramki, a doręczenie w panelu SMSIK.
+4. Aby uruchomić normalną wysyłkę, w **Ustawieniach** zaznacz **Wysyłka z aplikacji włączona**, odznacz **Symulacja** i zapisz.
+
+Klucz wklejony w panelu jest szyfrowany kluczami bramki. Zapis z pustym polem zachowuje aktualny klucz. Aby go wymienić, wklej nowy klucz i zapisz dostawcę.
+
+## Istniejąca konfiguracja serwerowa
 
 1. Ustaw `Gateway__Credentials__smsik__ApiKey` w katalogu plików sekretów bramki. Nazwa `smsik` jest referencją skonfigurowaną w panelu. Użyj nazwy zgodnej z własnym wpisem dostawcy.
 2. W środowisku testowym przygotuj aktualne `Gateway:Smsik:AllowedHosts`, bazowy URL oraz zweryfikowane prefiksy. Ustaw taryfę segmentu i budżet w groszach. W panelu można wybrać priorytet oraz sprawdzić połączenie.
 3. Po potwierdzeniu kontraktu ustaw `SMS_GATEWAY_SMSIK_CONTRACT_APPROVED=true` i `SMS_GATEWAY_ALLOW_LIVE_PROVIDERS=true` w tym środowisku. Włącz wpis SMSIK oraz wyłącz tryb symulacji w panelu.
-4. Kontrolowany test administratora wymaga `Gateway:AllowLiveTest=true` i `Gateway:AdminTestRecipient` z zatwierdzonym numerem E.164. Operator potwierdza płatną wysyłkę w formularzu i porównuje wynik, koszt oraz doręczenie z panelem SMSIK.
+4. Przy kluczu z konfiguracji serwera test administratora korzysta z ustawień `Gateway:AllowLiveTest=true` i `Gateway:AdminTestRecipient` z zatwierdzonym numerem E.164. Wklejenie klucza w panelu przełącza dostawcę na konfigurację z panelu.
 
 Zlecenie z timeoutem, odpowiedzią usterki serwera albo niepoprawnym potwierdzeniem zachowuje stan `Unknown`. Bramkę można uzgodnić ze stanem dostawcy po uzyskaniu potwierdzonego kontraktu. Rezerwacja pozostaje przy niejednoznacznym wyniku, a wysyłka nie przechodzi automatycznie na innego dostawcę.

@@ -541,6 +541,9 @@ namespace SmsGateway.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsSimulated")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsStandaloneTest")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("LastErrorCode")
                         .HasColumnType("TEXT");
 
@@ -621,6 +624,10 @@ namespace SmsGateway.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ApiKeyPreview")
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("BalanceCheckedAt")
                         .HasColumnType("TEXT");
 
@@ -654,6 +661,9 @@ namespace SmsGateway.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("Priority")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("ProtectedApiKey")
+                        .HasColumnType("TEXT");
 
                     b.Property<long?>("SegmentPriceMinorUnits")
                         .HasColumnType("INTEGER");

@@ -33,9 +33,10 @@ public sealed class SmsQueue(
         }
 
         var settings = await db.GatewaySettings.AsNoTracking().SingleAsync(cancellationToken);
-        if (!settings.SendingEnabled)
+        var standaloneTest = adminSubmission?.Standalone == true;
+        if (!settings.SendingEnabled && !standaloneTest)
             throw new GatewayException(GatewayError.Unavailable, "sending_disabled", "Wysyłka jest wyłączona.");
-        if (adminSubmission is not null && settings.DryRun != adminSubmission.ExpectedSimulation)
+        if (adminSubmission is { Standalone: false } && settings.DryRun != adminSubmission.ExpectedSimulation)
             throw new GatewayException(GatewayError.Conflict, "sending_mode_changed", "Tryb wysyłki został zmieniony. Powtórz operację.");
         if (!await db.ClientApplications.AnyAsync(x => x.Id == request.ClientApplicationId && x.Enabled, cancellationToken))
             throw new GatewayException(GatewayError.NotFound, "application_unavailable", "Aplikacja jest niedostępna.");
@@ -47,7 +48,10 @@ public sealed class SmsQueue(
 
         var providers = await db.SmsProviders.AsNoTracking().ToListAsync(cancellationToken);
         var candidates = adminSubmission is null ? providers : providers.Where(x => x.Id == adminSubmission.ProviderId);
-        var provider = resolver.Resolve(candidates, settings.DryRun) ??
+        var simulation = adminSubmission?.ExpectedSimulation ?? settings.DryRun;
+        if (standaloneTest && !simulation)
+            candidates = candidates.Where(x => x.ProtectedApiKey is not null);
+        var provider = resolver.Resolve(candidates, simulation) ??
             throw new GatewayException(GatewayError.Unavailable, "provider_unavailable", "Brak skonfigurowanego dostawcy.");
         if (quota.CheckRoute(provider, settings, request.Recipient!) is { } routeError)
             throw routeError;
@@ -67,7 +71,7 @@ public sealed class SmsQueue(
             EstimatedCostMinorUnits = EstimateCost(provider, estimate.Count),
             Currency = provider.Currency, ProviderId = provider.Id, CreatedAt = now, ExpiresAt = expires,
             ScheduledAt = scheduled, NextRetryAt = scheduled, AccountingAt = scheduled,
-            CountsTowardQuota = true, IsSimulated = settings.DryRun
+            CountsTowardQuota = true, IsSimulated = simulation, IsStandaloneTest = standaloneTest
         };
 
         if (await quota.CheckAsync(message, scheduled, message.EstimatedCostMinorUnits, cancellationToken) is { } quotaError)
@@ -114,20 +118,18 @@ public sealed class SmsQueue(
             Expire(row, now);
         await db.SaveChangesAsync(cancellationToken);
 
-        DispatchLease? lease = null;
-        if (settings.SendingEnabled)
-        {
-            var providers = (await db.SmsProviders.AsNoTracking().ToListAsync(cancellationToken))
-                .Where(provider => resolver.Eligible(provider, settings.DryRun)).ToDictionary(provider => provider.Id);
-            var ids = providers.Keys.ToArray();
-            var message = await db.SmsMessages.Where(x =>
-                (x.Status == SmsStatus.Pending || x.Status == SmsStatus.RetryScheduled) &&
-                x.NextRetryAt <= now && x.ExpiresAt > now && x.IsSimulated == settings.DryRun &&
-                x.ClientApplication.Enabled && ids.Contains(x.ProviderId))
-                .OrderBy(x => x.NextRetryAt).ThenBy(x => x.Id).FirstOrDefaultAsync(cancellationToken);
-            if (message is not null)
-                lease = await PrepareClaimAsync(message, providers[message.ProviderId], settings, now, cancellationToken);
-        }
+        var providers = (await db.SmsProviders.AsNoTracking().ToListAsync(cancellationToken))
+            .Where(provider => registry.Find(provider.Type) is { } implementation &&
+                resolver.Eligible(provider, implementation.IsSimulation)).ToDictionary(provider => provider.Id);
+        var ids = providers.Keys.ToArray();
+        var message = await db.SmsMessages.Where(x =>
+            (x.Status == SmsStatus.Pending || x.Status == SmsStatus.RetryScheduled) &&
+            x.NextRetryAt <= now && x.ExpiresAt > now &&
+            (x.IsStandaloneTest || settings.SendingEnabled && x.IsSimulated == settings.DryRun) &&
+            x.ClientApplication.Enabled && ids.Contains(x.ProviderId))
+            .OrderBy(x => x.NextRetryAt).ThenBy(x => x.Id).FirstOrDefaultAsync(cancellationToken);
+        var lease = message is null ? null :
+            await PrepareClaimAsync(message, providers[message.ProviderId], settings, now, cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
         return lease;

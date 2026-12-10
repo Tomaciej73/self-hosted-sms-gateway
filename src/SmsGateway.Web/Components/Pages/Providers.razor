@@ -16,11 +16,19 @@
 {
     var adapter = Registry.Find(provider.Type);
     var issue = adapter?.ConfigurationProblem(provider);
+    var simulation = adapter?.IsSimulation == true;
     <section class="card">
-        <div class="section-head"><h2>@provider.Name</h2><strong>@(provider.Enabled ? "Aktywny" : "Wyłączony")</strong></div>
+        <div class="section-head">
+            <h2>@provider.Name <small class="muted">@(simulation ? "· Symulacja" : "· Rzeczywiste SMS-y")</small></h2>
+            <strong>@(provider.Enabled ? "Aktywny" : "Wyłączony")</strong>
+        </div>
+        @if (simulation)
+        {
+            <p class="muted">Symuluje kolejkę i doręczenie. Test jest bezpłatny i kończy się wpisem w historii.</p>
+        }
         <dl class="details">
             <dt>Typ</dt><dd>@provider.Type</dd>
-            <dt>Konfiguracja</dt><dd>@(issue is null ? "Gotowa" : issue)</dd>
+            <dt>Konfiguracja</dt><dd>@ConfigurationStatus(issue)</dd>
             <dt>Saldo</dt><dd>@Display.Cost(provider.BalanceMinorUnits, provider.Currency, Options)</dd>
             <dt>Ostatni odczyt</dt><dd>@Display.Utc(provider.BalanceCheckedAt)</dd>
         </dl>
@@ -36,7 +44,7 @@
             <summary>Konfiguracja</summary>
             <ProviderForm Provider="provider" />
         </details>
-        @if (provider.Enabled && applications.Length > 0)
+        @if (provider.Enabled && issue is null && applications.Length > 0)
         {
             <details>
                 <summary>Test wysyłki</summary>
@@ -47,11 +55,11 @@
                         { <option value="@app.Id">@app.Name</option> }</select></label>
                     <label>Numer E.164<input name="recipient" type="tel" required /></label>
                     <label class="span">Treść<textarea name="message" rows="2" required></textarea></label>
-                    @if (adapter?.IsSimulation == false)
+                    @if (!simulation)
                     {
                         <label class="check"><input name="confirm" type="checkbox" required /> Potwierdzam płatną wysyłkę testową</label>
                     }
-                    <button type="submit">Zleć test</button>
+                    <button type="submit">@(simulation ? "Uruchom symulację" : "Wyślij testowy SMS")</button>
                 </form>
             </details>
         }
@@ -61,6 +69,15 @@
 @code {
     private SmsProvider[] providers = [];
     private ClientApplication[] applications = [];
+
+    private static string ConfigurationStatus(string? issue) => issue switch
+    {
+        null => "Gotowa",
+        "smsik_api_key_missing" or "smsik_contract_not_approved" => "Wklej klucz API SMSIK w konfiguracji.",
+        "smsik_api_key_unreadable" => "Wklej ponownie klucz API SMSIK.",
+        "smsik_base_url_rejected" => "Sprawdź adres HTTPS SMSIK.",
+        _ => issue
+    };
 
     protected override async Task OnInitializedAsync()
     {

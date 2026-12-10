@@ -1,5 +1,6 @@
 @inject SmsProviderRegistry Registry
 @inject GatewayOptions Options
+@using SmsGateway.Infrastructure.Providers
 
 <form action="/admin/action/provider" method="post" class="form-grid">
     <AntiforgeryToken />
@@ -7,7 +8,10 @@
     @if (Provider.Id == Guid.Empty)
     {
         <label>Typ<select name="type">
-            @foreach (var adapter in Registry.Available) { <option value="@adapter.Type">@adapter.Type</option> }
+            @foreach (var adapter in Registry.Available.OrderBy(x => x.IsSimulation))
+            {
+                <option value="@adapter.Type">@(adapter.IsSimulation ? "Mock (symulacja)" : "SMSIK")</option>
+            }
         </select></label>
     }
     else
@@ -15,8 +19,19 @@
         <input type="hidden" name="id" value="@Provider.Id" />
         <input type="hidden" name="type" value="@Provider.Type" />
     }
-    <label>Adres HTTPS<input name="baseUrl" value="@Provider.BaseUrl" maxlength="512" placeholder="Adres z dokumentacji dostawcy" /></label>
-    <label>Nazwa konfiguracji klucza<input name="credentialReference" value="@Provider.CredentialReference" maxlength="64" /></label>
+    @if (Registry.Find(Provider.Type)?.IsSimulation != true)
+    {
+        <label>Adres HTTPS<input name="baseUrl" value="@Provider.BaseUrl" maxlength="512" placeholder="Adres z dokumentacji dostawcy" /></label>
+        <label>
+            Klucz API SMSIK
+            <input name="apiKey" type="password" maxlength="@ProviderSecrets.ApiKeyMaxLength" autocomplete="new-password"
+                   placeholder="Wklej klucz z panelu SMSIK" />
+            @if (Provider.ProtectedApiKey is not null)
+            {
+                <small class="muted">Zapisany klucz @(Provider.ApiKeyPreview is { } preview ? preview + "…" : "••••")</small>
+            }
+        </label>
+    }
     <label>Priorytet<input name="priority" type="number" value="@Provider.Priority" required /></label>
     <label>Cena graniczna segmentu w najmniejszej jednostce @Options.Currency<input name="segmentPrice" type="number" min="0" value="@Provider.SegmentPriceMinorUnits" /></label>
     <label class="check"><input type="checkbox" name="enabled" checked="@Provider.Enabled" /> Dostawca aktywny</label>

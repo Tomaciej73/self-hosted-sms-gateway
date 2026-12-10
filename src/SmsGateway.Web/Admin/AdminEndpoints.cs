@@ -84,7 +84,7 @@ public static class AdminEndpoints
                         Id = form.OptionalId("id") ?? Guid.Empty, Name = form.Text("name"), Type = form.Text("type"),
                         Enabled = form.Flag("enabled"), Priority = form.Number("priority"), BaseUrl = form.Optional("baseUrl"),
                         CredentialReference = form.Optional("credentialReference"), SegmentPriceMinorUnits = form.OptionalAmount("segmentPrice")
-                    }, actor, ct);
+                    }, actor, ct, form.Optional("apiKey"));
                     break;
                 case "provider-health":
                     var provider = await db.SmsProviders.AsNoTracking().SingleOrDefaultAsync(x => x.Id == form.Id("providerId"), ct) ??
@@ -94,16 +94,23 @@ public static class AdminEndpoints
                         return Notice(action, "Dostawca nie udostępnia sprawdzenia połączenia.");
                     var health = await adapter.CheckHealthAsync(provider, ct);
                     await admin.RecordAsync("provider_health_checked", actor, "provider", provider.Id.ToString(), ct);
-                    return Notice(action, health.Ready is true ? "Połączenie działa." :
+                    return Notice(action, health.Ready is true ? (adapter.IsSimulation ? "Mock jest gotowy do symulacji." : "Połączenie z SMSIK działa.") :
                         health.Ready is false ? "Sprawdzenie połączenia nie powiodło się." : "Dostawca wymaga konfiguracji.");
                 case "test-sms":
-                    var settings = await db.GatewaySettings.AsNoTracking().SingleAsync(ct);
+                    var testProvider = await db.SmsProviders.AsNoTracking()
+                        .SingleOrDefaultAsync(x => x.Id == form.Id("providerId"), ct) ??
+                        throw new GatewayException(GatewayError.NotFound, "provider_not_found", "Dostawca nie istnieje.");
+                    var testAdapter = registry.Find(testProvider.Type) ??
+                        throw SubmissionRules.Invalid("invalid_provider", "Typ dostawcy nie jest obsługiwany.");
+                    var standalone = testAdapter.IsSimulation || testProvider.ProtectedApiKey is not null;
                     var recipient = form.Text("recipient").Trim();
-                    if (!settings.DryRun && (!options.AllowLiveTest || !form.Flag("confirm") ||
+                    if (!testAdapter.IsSimulation && !form.Flag("confirm"))
+                        throw SubmissionRules.Invalid("live_test_confirmation_required", "Potwierdź płatną wysyłkę testową.");
+                    if (!standalone && (!options.AllowLiveTest ||
                         !string.Equals(recipient, options.AdminTestRecipient, StringComparison.Ordinal)))
-                        throw SubmissionRules.Invalid("live_test_forbidden", "Wysyłka testowa na żywo wymaga potwierdzenia, autoryzacji i zatwierdzonego numeru.");
+                        throw SubmissionRules.Invalid("live_test_forbidden", "Wklej klucz SMSIK w panelu lub użyj numeru zatwierdzonego w konfiguracji serwera.");
                     await queue.EnqueueAsync(new SubmitSms(form.Id("applicationId"), Guid.NewGuid().ToString(),
-                        recipient, form.Text("message")), ct, new AdminSubmission(form.Id("providerId"), actor, settings.DryRun));
+                        recipient, form.Text("message")), ct, new AdminSubmission(testProvider.Id, actor, testAdapter.IsSimulation, standalone));
                     return Notice(action, "Wiadomość testowa została przyjęta do kolejki.");
                 case "settings":
                     await admin.SaveSettingsAsync(ReadSettings(form), actor, ct);
