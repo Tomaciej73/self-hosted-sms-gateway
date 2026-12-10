@@ -1,9 +1,14 @@
-@if (!string.IsNullOrWhiteSpace(Message))
+@inject AdminNotices Notices
+
+@if (!string.IsNullOrWhiteSpace(message))
 {
-    <p class="notice" role="status">@Message</p>
+    <p class="@(Error ? "notice error" : "notice")" role="@(Error ? "alert" : "status")">@message</p>
 }
 
 @code {
-    [SupplyParameterFromQuery(Name = "notice")]
-    public string? Message { get; set; }
+    [Parameter] public bool Error { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
+    private string? message;
+
+    protected override void OnInitialized() => message = Notices.Read(HttpContext);
 }

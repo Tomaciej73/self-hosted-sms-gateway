@@ -30,17 +30,12 @@ public static class AdminEndpoints
         }).RequireAuthorization(AdminAuthentication.Policy).ExcludeFromDescription();
         var group = app.MapGroup("/admin").RequireAuthorization(AdminAuthentication.Policy).ExcludeFromDescription();
         group.MapPost("/action/{action}", HandleActionAsync);
-        group.MapPost("/message-filter", async (HttpContext context, IAntiforgery csrf, AdminFilters filters, CancellationToken ct) =>
-        {
-            await csrf.ValidateRequestAsync(context);
-            var token = filters.Protect(context.User, await context.Request.ReadFormAsync(ct));
-            return Results.Redirect("/admin/messages?filter=" + Uri.EscapeDataString(token));
-        });
-        group.MapGet("/messages/export", ExportAsync);
+        group.MapPost("/messages/export", ExportAsync);
     }
 
     private static async Task<IResult> SignInAsync(HttpContext context, IAntiforgery csrf,
-        UserManager<IdentityUser> users, SignInManager<IdentityUser> signIn, AdminStore audit, CancellationToken ct)
+        UserManager<IdentityUser> users, SignInManager<IdentityUser> signIn, AdminStore audit, AdminNotices notices,
+        CancellationToken ct)
     {
         await csrf.ValidateRequestAsync(context);
         var form = await context.Request.ReadFormAsync(ct);
@@ -54,12 +49,12 @@ public static class AdminEndpoints
             return Results.Redirect("/admin");
         }
         await audit.RecordAsync("administrator_sign_in_failed", user?.Id, "session", "", ct);
-        return Results.Redirect("/admin/login?failed=true");
+        return notices.Redirect(context, "/admin/login", "Nie udało się zalogować. Sprawdź dane lub spróbuj później.");
     }
 
     private static async Task<IResult> HandleActionAsync(string action, HttpContext context, IAntiforgery csrf,
         AdminStore admin, ApiCredentials credentials, SmsQueue queue, GatewayDbContext db, GatewayOptions options,
-        SmsProviderRegistry registry, RetentionService retention, CancellationToken ct)
+        SmsProviderRegistry registry, RetentionService retention, AdminNotices notices, CancellationToken ct)
     {
         await csrf.ValidateRequestAsync(context);
         var form = await context.Request.ReadFormAsync(ct);
@@ -129,15 +124,26 @@ public static class AdminEndpoints
         {
             return Notice(action, "Sprawdzenie dostawcy nie powiodło się.");
         }
+
+        IResult Notice(string destination, string message)
+        {
+            var path = destination switch
+            {
+                "provider" or "provider-health" or "test-sms" => "/admin/providers",
+                "settings" or "policy" or "retention" => "/admin/settings",
+                _ => "/admin/applications"
+            };
+            return notices.Redirect(context, path, message);
+        }
     }
 
     private static async Task<IResult> ExportAsync(
-        HttpContext context, AdminQueries queries, AdminStore admin, GatewayOptions options, AdminFilters filters,
-        string? filter, Guid? application, CancellationToken ct)
+        HttpContext context, IAntiforgery csrf, AdminQueries queries, AdminStore admin, GatewayOptions options,
+        AdminFilters filters, CancellationToken ct)
     {
-        var selection = filters.Read(context.User, filter);
-        if (string.IsNullOrEmpty(filter) && application.HasValue)
-            selection = selection with { Application = application };
+        await csrf.ValidateRequestAsync(context);
+        var form = await context.Request.ReadFormAsync(ct);
+        var selection = filters.Read(context.User, form.Optional("filter"));
         var rows = await queries.History(selection)
             .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).Take(options.MaxExportRows).ToListAsync(ct);
         var csv = new StringBuilder("id,utworzono_utc,aplikacja,odbiorca,tresc,dostawca,status,segmenty,koszt,waluta,proby\r\n");
@@ -180,15 +186,4 @@ public static class AdminEndpoints
         RetryBaseSeconds = form.Number("retryBase"), RetryMaxSeconds = form.Number("retryMax"),
         AllowedRecipientPrefixes = form.Text("allowedPrefixes"), BlockedRecipientPrefixes = form.Text("blockedPrefixes")
     };
-
-    private static IResult Notice(string action, string message)
-    {
-        var path = action switch
-        {
-            "provider" or "provider-health" or "test-sms" => "/admin/providers",
-            "settings" or "policy" or "retention" => "/admin/settings",
-            _ => "/admin/applications"
-        };
-        return Results.Redirect($"{path}?notice={Uri.EscapeDataString(message)}");
-    }
 }

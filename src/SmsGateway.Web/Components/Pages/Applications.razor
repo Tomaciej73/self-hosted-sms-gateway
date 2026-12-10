@@ -7,6 +7,9 @@
 <PageTitle>Aplikacje - SMS Gateway</PageTitle>
 <h1>Aplikacje klienckie</h1>
 <Notice />
+<form id="application-history" action="/admin/messages" method="post" @formname="history-filter" hidden>
+    <AntiforgeryToken />
+</form>
 <details class="card">
     <summary>Dodaj aplikację</summary>
     <form class="form-grid" action="/admin/action/application" method="post">
@@ -22,7 +25,7 @@
     <section class="card">
         <div class="section-head"><h2>@app.Name</h2><strong>@(app.Enabled ? "Aktywna" : "Wyłączona")</strong></div>
         <p class="muted">@app.Description</p>
-        <p><a href="@($"/admin/messages?application={app.Id}")">Historia i koszty</a></p>
+        <p><button class="secondary" type="submit" form="application-history" name="application" value="@app.Id">Historia i koszty</button></p>
         <details>
             <summary>Dane aplikacji</summary>
             <form class="form-grid" action="/admin/action/application" method="post">

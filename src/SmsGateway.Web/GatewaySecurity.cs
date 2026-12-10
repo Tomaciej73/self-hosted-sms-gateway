@@ -70,6 +70,13 @@ public static class GatewaySecurity
             }
 
             var path = context.Request.Path;
+            if (path.StartsWithSegments("/admin") && context.Request.QueryString.HasValue &&
+                (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)))
+            {
+                context.Response.Redirect(context.Request.PathBase.Add(path).ToUriComponent());
+                return;
+            }
+
             if (path.StartsWithSegments("/api") || path.StartsWithSegments(AndroidEndpoints.Prefix) || path.StartsWithSegments("/webhooks"))
             {
                 using var lease = context.RequestServices.GetRequiredService<IpRequestLimit>().Acquire(context);

@@ -20,23 +20,32 @@
     </div>
     @if (events.Length == 0) { <p class="empty">Brak zdarzeń.</p> }
 </section>
-<nav class="pagination" aria-label="Strony dziennika">
-    @if (pageNumber > 1) { <a href="@($"/admin/audit?page={pageNumber - 1}")">Poprzednia</a> }
-    <span>Strona @pageNumber</span>
-    @if (hasNext) { <a href="@($"/admin/audit?page={pageNumber + 1}")">Następna</a> }
-</nav>
+<form method="post" action="/admin/audit" @formname="audit-page" @onsubmit="LoadPageAsync">
+    <AntiforgeryToken />
+    <nav class="pagination" aria-label="Strony dziennika">
+        @if (pageNumber > 1) { <button class="secondary" name="page" value="@(pageNumber - 1)">Poprzednia</button> }
+        <span>Strona @pageNumber</span>
+        @if (hasNext) { <button class="secondary" name="page" value="@(pageNumber + 1)">Następna</button> }
+    </nav>
+</form>
 
 @code {
-    [SupplyParameterFromQuery] public int? Page { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
     private AuditEvent[] events = [];
     private int pageNumber;
     private bool hasNext;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnInitializedAsync() => HttpMethods.IsPost(HttpContext.Request.Method)
+        ? Task.CompletedTask : LoadPageAsync();
+
+    private async Task LoadPageAsync()
     {
-        pageNumber = Math.Clamp(Page ?? 1, 1, int.MaxValue / Options.MaxPageSize);
+        var ct = HttpContext.RequestAborted;
+        var form = HttpMethods.IsPost(HttpContext.Request.Method) ? await HttpContext.Request.ReadFormAsync(ct) : null;
+        var page = int.TryParse(form?.Optional("page"), out var number) ? number : 1;
+        pageNumber = Math.Clamp(page, 1, int.MaxValue / Options.MaxPageSize);
         var rows = await Db.AuditEvents.AsNoTracking().OrderByDescending(x => x.Timestamp).ThenByDescending(x => x.Id)
-            .Skip((pageNumber - 1) * Options.MaxPageSize).Take(Options.MaxPageSize + 1).ToArrayAsync();
+            .Skip((pageNumber - 1) * Options.MaxPageSize).Take(Options.MaxPageSize + 1).ToArrayAsync(ct);
         hasNext = rows.Length > Options.MaxPageSize;
         events = rows.Take(Options.MaxPageSize).ToArray();
     }
