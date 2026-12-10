@@ -12,6 +12,7 @@ public sealed class SmsProvider
     public string? BaseUrl { get; set; }
     public string? CredentialReference { get; set; }
     [JsonIgnore] public string? ProtectedApiKey { get; set; }
+    [JsonIgnore] public string? ProtectedWebhookSecret { get; set; }
     [JsonIgnore] public string? ApiKeyPreview { get; set; }
     public long? SegmentPriceMinorUnits { get; set; }
     public string Currency { get; set; } = "";

@@ -18,12 +18,14 @@ public sealed class SmsProviderException(
     string code,
     string message,
     int? httpStatusCode = null,
-    TimeSpan? retryAfter = null) : Exception(message)
+    TimeSpan? retryAfter = null,
+    string? providerMessageId = null) : Exception(message)
 {
     public ProviderFailureKind Kind { get; } = kind;
     public string Code { get; } = code;
     public int? HttpStatusCode { get; } = httpStatusCode;
     public TimeSpan? RetryAfter { get; } = retryAfter;
+    public string? ProviderMessageId { get; } = providerMessageId;
     public bool CanRetry => Kind is ProviderFailureKind.RateLimited or ProviderFailureKind.Temporary;
 
     public static SmsProviderException Unsupported() => new(

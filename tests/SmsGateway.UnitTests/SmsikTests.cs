@@ -40,6 +40,69 @@ public sealed class SmsikTests
     }
 
     [Theory]
+    [InlineData("scheduled", SmsStatus.Accepted)]
+    [InlineData("sent", SmsStatus.Sent)]
+    [InlineData("delivered", SmsStatus.Delivered)]
+    public async Task RecordsSmsikAcknowledgementsBeyondQueued(string status, SmsStatus expected)
+    {
+        using var fixture = new Fixture(_ => Task.FromResult(JsonResponse(200,
+            JsonSerializer.Serialize(new { id = "42", status, to = "+48500000000", parts = 1, price_grosze = 2 }))));
+
+        var result = await fixture.Provider.SendAsync(fixture.Settings, fixture.Payload, TestContext.Current.CancellationToken);
+
+        Assert.Equal("42", result.ProviderMessageId);
+        Assert.Equal(expected, result.Status);
+        Assert.Equal(1, result.SegmentCount);
+        Assert.Equal(2L, result.CostMinorUnits);
+    }
+
+    [Fact]
+    public async Task RetainsProviderIdForAnUnrecognizedStatus()
+    {
+        using var fixture = new Fixture(_ => Task.FromResult(JsonResponse(200, """{"sms_id":42,"status":"pending"}""")));
+
+        var error = await Assert.ThrowsAsync<SmsProviderException>(() =>
+            fixture.Provider.SendAsync(fixture.Settings, fixture.Payload, TestContext.Current.CancellationToken));
+
+        Assert.Equal(ProviderFailureKind.Unknown, error.Kind);
+        Assert.Equal("42", error.ProviderMessageId);
+        Assert.False(error.CanRetry);
+    }
+
+    [Fact]
+    public async Task RefusesToAssociateAReceiptForADifferentRecipient()
+    {
+        using var fixture = new Fixture(_ => Task.FromResult(JsonResponse(200,
+            """{"id":42,"status":"queued","to_number":"+48500000001"}""")));
+
+        var error = await Assert.ThrowsAsync<SmsProviderException>(() =>
+            fixture.Provider.SendAsync(fixture.Settings, fixture.Payload, TestContext.Current.CancellationToken));
+
+        Assert.Equal(ProviderFailureKind.Unknown, error.Kind);
+        Assert.Null(error.ProviderMessageId);
+    }
+
+    [Theory]
+    [InlineData("sms.sent", SmsStatus.Sent)]
+    [InlineData("sms.delivered", SmsStatus.Delivered)]
+    [InlineData("sms.failed", SmsStatus.Failed)]
+    public void ReadsDocumentedWebhookEvents(string eventName, SmsStatus expected)
+    {
+        using var fixture = new Fixture(_ => throw new InvalidOperationException("Request must stay local."));
+        var timestamp = DateTimeOffset.Parse("2026-11-04T09:15:32.123456+00:00", System.Globalization.CultureInfo.InvariantCulture);
+        var body = JsonSerializer.SerializeToUtf8Bytes(
+            new { @event = eventName, timestamp, data = new { sms_id = 42, price_grosze = 2 } });
+
+        var item = Assert.Single(fixture.Provider.DecodeWebhook(body));
+
+        Assert.Equal("42", item.ProviderMessageId);
+        Assert.Equal(expected, item.Status);
+        Assert.Equal(timestamp.UtcDateTime, item.OccurredAt);
+        Assert.Equal(DateTimeKind.Utc, item.OccurredAt.Kind);
+        Assert.Equal(2L, item.CostMinorUnits);
+    }
+
+    [Theory]
     [InlineData(402, ProviderFailureKind.InsufficientFunds)]
     [InlineData(429, ProviderFailureKind.RateLimited)]
     [InlineData(500, ProviderFailureKind.Unknown)]

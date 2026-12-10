@@ -67,7 +67,8 @@ public sealed class AdminStore(GatewayDbContext db, GatewayOptions options, SmsP
         await tx.CommitAsync(ct);
     }
 
-    public async Task SaveProviderAsync(SmsProvider input, string actor, CancellationToken ct, string? apiKey = null)
+    public async Task SaveProviderAsync(SmsProvider input, string actor, CancellationToken ct, string? apiKey = null,
+        string? webhookSecret = null)
     {
         input.Name = input.Name.Trim();
         var implementation = registry.Find(input.Type);
@@ -79,6 +80,8 @@ public sealed class AdminStore(GatewayDbContext db, GatewayOptions options, SmsP
             throw SubmissionRules.Invalid("invalid_provider_url", "Podaj zatwierdzony adres HTTPS SMSIK.");
         if (apiKey is not null && input.Type != SmsikProvider.ClientName)
             throw SubmissionRules.Invalid("provider_key_unsupported", "Klucz API SMSIK przypisz do dostawcy SMSIK.");
+        if (webhookSecret is not null && implementation is not ISmsWebhookProvider)
+            throw SubmissionRules.Invalid("provider_webhook_unsupported", "Ten dostawca nie obsługuje webhooków.");
 
         var now = clock.GetUtcNow().UtcDateTime;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -106,6 +109,8 @@ public sealed class AdminStore(GatewayDbContext db, GatewayOptions options, SmsP
         provider.UpdatedAt = now;
         if (apiKey is not null)
             secrets.SetApiKey(provider, apiKey);
+        if (webhookSecret is not null)
+            secrets.SetWebhookSecret(provider, webhookSecret);
         if (isNew)
             db.SmsProviders.Add(provider);
         QueueTransitions.Audit(db, "admin", actor, "provider_updated", "provider", provider.Id.ToString(), now);

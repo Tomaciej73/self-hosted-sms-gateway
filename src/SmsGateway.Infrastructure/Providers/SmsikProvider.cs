@@ -9,12 +9,14 @@ using SmsGateway.Domain;
 namespace SmsGateway.Infrastructure.Providers;
 
 public sealed class SmsikProvider(
-    IHttpClientFactory clients, GatewayOptions options, ProviderSecrets secrets, TimeProvider clock) : ISmsProvider
+    IHttpClientFactory clients, GatewayOptions options, ProviderSecrets secrets, TimeProvider clock) : ISmsProvider, ISmsWebhookProvider
 {
     public const string ClientName = "smsik";
     public string Type => ClientName;
     public bool IsSimulation => false;
-    public SmsProviderCapabilities Capabilities => SmsProviderCapabilities.Send | SmsProviderCapabilities.Health;
+    public SmsProviderCapabilities Capabilities =>
+        SmsProviderCapabilities.Send | SmsProviderCapabilities.Health | SmsProviderCapabilities.Webhook;
+    public bool HasSignedEventTimestamp => true;
 
     public string? ConfigurationProblem(SmsProvider provider)
     {
@@ -53,7 +55,7 @@ public sealed class SmsikProvider(
         message.Content = JsonContent.Create(new SendBody(request.Recipient, request.Text, request.ExpiresAt, request.IdempotencyKey));
         using var response = await SendHttpAsync(message, cancellationToken);
         var http = (int)response.StatusCode;
-        if (http != 200)
+        if (!response.IsSuccessStatusCode)
             throw Classify(response);
 
         try
@@ -61,30 +63,90 @@ public sealed class SmsikProvider(
             using var document = await JsonDocument.ParseAsync(
                 await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
             var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("id", out var id) ||
-                id.ValueKind != JsonValueKind.Number || !id.TryGetInt64(out var number) || number <= 0 ||
-                !root.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.String ||
-                status.GetString() != "queued" ||
-                !root.TryGetProperty("to_number", out var recipient) || recipient.ValueKind != JsonValueKind.String ||
-                recipient.GetString() != request.Recipient)
+            if (root.ValueKind != JsonValueKind.Object)
                 throw InvalidReceipt(http);
 
-            long? cost = null;
-            if (root.TryGetProperty("price_grosze", out var price) && price.ValueKind != JsonValueKind.Null)
-            {
-                if (price.ValueKind != JsonValueKind.Number || !price.TryGetInt64(out var recorded) || recorded < 0)
-                    throw InvalidReceipt(http);
-                cost = recorded;
-            }
+            var id = ReadMessageId(root, "id");
+            var smsId = ReadMessageId(root, "sms_id");
+            var messageId = id ?? smsId;
+            if (messageId is null || (id is not null && smsId is not null && id != smsId) ||
+                !MatchesRecipient(root, "to_number", request.Recipient) || !MatchesRecipient(root, "to", request.Recipient))
+                throw InvalidReceipt(http);
 
-            return new SmsProviderSendResult(number.ToString(CultureInfo.InvariantCulture), SmsStatus.Accepted,
-                CostMinorUnits: cost, HttpStatusCode: http);
+            var status = ReadString(root, "status") switch
+            {
+                "queued" or "scheduled" => SmsStatus.Accepted,
+                "sent" => SmsStatus.Sent,
+                "delivered" => SmsStatus.Delivered,
+                "failed" => throw new SmsProviderException(ProviderFailureKind.Permanent, "smsik_reported_failed",
+                    "SMSIK zgłosił nieudaną wysyłkę.", http, providerMessageId: messageId),
+                _ => throw InvalidReceipt(http, messageId)
+            };
+            return new SmsProviderSendResult(messageId, status, ReadSegments(root), ReadCost(root), http);
         }
         catch (JsonException)
         {
             throw InvalidReceipt(http);
         }
     }
+
+    public IReadOnlyList<ProviderStatusItem> DecodeWebhook(ReadOnlyMemory<byte> signedBody)
+    {
+        using var document = JsonDocument.Parse(signedBody);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || ReadString(root, "event") is not { } eventName)
+            throw new JsonException();
+
+        var status = eventName switch
+        {
+            "sms.sent" => SmsStatus.Sent,
+            "sms.delivered" => SmsStatus.Delivered,
+            "sms.failed" => SmsStatus.Failed,
+            _ => (SmsStatus?)null
+        };
+        if (status is null)
+            return [];
+
+        if (!root.TryGetProperty("timestamp", out var timestamp) || timestamp.ValueKind != JsonValueKind.String ||
+            !timestamp.TryGetDateTimeOffset(out var eventTime) ||
+            !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object ||
+            ReadMessageId(data, "sms_id") is not { } messageId)
+            throw new JsonException();
+
+        var eventKey = FormattableString.Invariant($"smsik:{messageId}:{eventName}:{eventTime.UtcDateTime.Ticks}");
+        return [new(eventKey, messageId, status.Value, eventTime.UtcDateTime, ReadSegments(data), ReadCost(data))];
+    }
+
+    private static string? ReadMessageId(JsonElement body, string field)
+    {
+        if (!body.TryGetProperty(field, out var value))
+            return null;
+
+        var parsed = value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetInt64(out var number) => number,
+            JsonValueKind.String when long.TryParse(value.GetString(), NumberStyles.None, CultureInfo.InvariantCulture,
+                out var parsedText) => parsedText,
+            _ => 0
+        };
+        return parsed > 0 ? parsed.ToString(CultureInfo.InvariantCulture) : null;
+    }
+
+    private static string? ReadString(JsonElement body, string field) =>
+        body.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() : null;
+
+    private static bool MatchesRecipient(JsonElement body, string field, string expected) =>
+        !body.TryGetProperty(field, out var value) || value.ValueKind == JsonValueKind.Null ||
+        (value.ValueKind == JsonValueKind.String && string.Equals(value.GetString(), expected, StringComparison.Ordinal));
+
+    private static long? ReadCost(JsonElement body) =>
+        body.TryGetProperty("price_grosze", out var value) && value.ValueKind == JsonValueKind.Number &&
+        value.TryGetInt64(out var price) && price >= 0 ? price : null;
+
+    private static int? ReadSegments(JsonElement body) =>
+        body.TryGetProperty("parts", out var value) && value.ValueKind == JsonValueKind.Number &&
+        value.TryGetInt32(out var count) && count > 0 ? count : null;
 
     public async Task<ProviderHealth> CheckHealthAsync(SmsProvider provider, CancellationToken cancellationToken)
     {
@@ -144,8 +206,9 @@ public sealed class SmsikProvider(
         };
     }
 
-    private static SmsProviderException InvalidReceipt(int status) =>
-        new(ProviderFailureKind.Unknown, "smsik_invalid_receipt", "Odpowiedź SMSIK nie potwierdza jednoznacznie wysyłki.", status);
+    private static SmsProviderException InvalidReceipt(int status, string? messageId = null) =>
+        new(ProviderFailureKind.Unknown, "smsik_invalid_receipt", "Odpowiedź SMSIK nie potwierdza jednoznacznie wysyłki.",
+            status, providerMessageId: messageId);
 
     private sealed record SendBody(
         [property: JsonPropertyName("to_number")] string ToNumber,

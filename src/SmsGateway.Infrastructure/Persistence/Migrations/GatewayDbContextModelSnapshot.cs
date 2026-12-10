@@ -665,6 +665,9 @@ namespace SmsGateway.Infrastructure.Persistence.Migrations
                     b.Property<string>("ProtectedApiKey")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ProtectedWebhookSecret")
+                        .HasColumnType("TEXT");
+
                     b.Property<long?>("SegmentPriceMinorUnits")
                         .HasColumnType("INTEGER");
 

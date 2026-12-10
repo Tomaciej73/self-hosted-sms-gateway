@@ -29,9 +29,10 @@ public static class WebhookEndpoints
             if (signature.Count != 1)
                 return Results.Unauthorized();
             var now = clock.GetUtcNow();
-            var currentSecret = secrets.Get(provider.CredentialReference, "WebhookSecret");
+            var currentSecret = secrets.GetWebhookSecret(provider);
             var previousExpiry = secrets.Get(provider.CredentialReference, "PreviousWebhookSecretUntil");
-            var previousSecret = DateTimeOffset.TryParse(previousExpiry, CultureInfo.InvariantCulture,
+            var previousSecret = provider.ProtectedWebhookSecret is null &&
+                DateTimeOffset.TryParse(previousExpiry, CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal, out var expiresAt) && expiresAt > now
                 ? secrets.Get(provider.CredentialReference, "PreviousWebhookSecret")
                 : null;

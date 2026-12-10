@@ -173,6 +173,11 @@ public sealed class SmsQueue(
         }
         else
         {
+            if (failure?.ProviderMessageId is { Length: > 0 and <= 128 } providerMessageId &&
+                !await db.SmsMessages.AnyAsync(other => other.Id != message.Id && other.ProviderId == message.ProviderId &&
+                    other.ProviderMessageId == providerMessageId, cancellationToken))
+                message.ProviderMessageId = providerMessageId;
+
             await RecordFailureAsync(message, attempt, failure, now, cancellationToken);
             QueueTransitions.Audit(db, "worker", "queue", "provider_error", "message", message.Id.ToString(), now,
                 message.LastErrorCode);

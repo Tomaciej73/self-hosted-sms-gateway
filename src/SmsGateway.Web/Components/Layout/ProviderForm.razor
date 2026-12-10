@@ -1,5 +1,6 @@
 @inject SmsProviderRegistry Registry
 @inject GatewayOptions Options
+@inject NavigationManager Navigation
 @using SmsGateway.Infrastructure.Providers
 
 <form action="/admin/action/provider" method="post" class="form-grid">
@@ -29,6 +30,23 @@
             @if (Provider.ProtectedApiKey is not null)
             {
                 <small class="muted">Zapisany klucz @(Provider.ApiKeyPreview is { } preview ? preview + "…" : "••••")</small>
+            }
+        </label>
+    }
+    @if (Provider.Id != Guid.Empty && Registry.Find(Provider.Type) is ISmsWebhookProvider)
+    {
+        <label class="span">
+            Adres webhooka SMSIK
+            <input type="url" readonly value="@(Navigation.ToAbsoluteUri($"/webhooks/{Provider.Id:D}"))" />
+            <small class="muted">Skopiuj adres do SMSIK i wybierz zdarzenia sms.sent, sms.delivered i sms.failed.</small>
+        </label>
+        <label class="span">
+            Sekret webhooka z SMSIK
+            <input name="webhookSecret" type="password" maxlength="@ProviderSecrets.WebhookSecretMaxLength"
+                   autocomplete="new-password" />
+            @if (Provider.ProtectedWebhookSecret is not null)
+            {
+                <small class="muted">Sekret zapisany.</small>
             }
         </label>
     }

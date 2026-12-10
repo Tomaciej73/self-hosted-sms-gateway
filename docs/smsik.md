@@ -12,7 +12,7 @@ Potrzebny jest eksport aktualnej specyfikacji albo fragment dokumentacji z panel
 - Okres i zakres idempotencji oraz zachowanie po powtórzeniu tego samego identyfikatora.
 - Zasady wyceny segmentów i ewentualne wyjątki dla numerów lub typów wiadomości. [Cennik SMSIK](https://www.smsik.pl/cennik)
 
-Publiczne OpenAPI potwierdza ścieżki statusu, salda i użycia, lecz ich odpowiedzi nie mają w nim kompletnego schematu. W bieżącej wersji SMSIK udostępnia wysyłkę w zweryfikowanym profilu i kontrolę połączenia. Polling, odczyt danych finansowych i webhooki SMSIK wymagają dodatkowych schematów. Tryb Mock potwierdza kolejkę i doręczenie bez konta dostawcy.
+Publiczne OpenAPI potwierdza ścieżki statusu, salda i użycia, lecz ich odpowiedzi nie mają w nim kompletnego schematu. Adapter SMSIK obsługuje wysyłkę, kontrolę połączenia i podpisane webhooki statusu. Polling i odczyt danych finansowych wymagają dodatkowych schematów. Tryb Mock potwierdza kolejkę i doręczenie bez konta dostawcy.
 
 Domyślna reguła odbiorcy odpowiada polskim numerom komórkowym z obecnego opisu SMSIK. Adresat w formacie E.164 ma `+48` i dziewięć cyfr, z pierwszą cyfrą 5, 6, 7 albo 8. Dodatkowe zakresy blokowane ustawisz w panelu. [Zakres obsługiwanych numerów SMSIK](https://www.smsik.pl/cennik)
 
@@ -24,6 +24,14 @@ Domyślna reguła odbiorcy odpowiada polskim numerom komórkowym z obecnego opis
 4. Aby uruchomić normalną wysyłkę, w **Ustawieniach** zaznacz **Wysyłka z aplikacji włączona**, odznacz **Symulacja** i zapisz.
 
 Klucz wklejony w panelu jest szyfrowany kluczami bramki. Zapis z pustym polem zachowuje aktualny klucz. Aby go wymienić, wklej nowy klucz i zapisz dostawcę.
+
+## Statusy z webhooka
+
+1. W bramce otwórz **Dostawcy → SMSIK → Konfiguracja** i skopiuj adres webhooka. Adres HTTPS musi prowadzić z internetu do bramki.
+2. W SMSIK utwórz webhook pod tym adresem i wybierz zdarzenia `sms.sent`, `sms.delivered` i `sms.failed`.
+3. Z panelu SMSIK skopiuj sekret podpisu, wklej go w bramce w polu **Sekret webhooka z SMSIK** i zapisz dostawcę.
+
+Bramka sprawdza podpis HMAC na treści żądania, a zdarzenie wiąże z wiadomością przez ID SMSIK. Wpisy bez tego ID, w tym wcześniejsze niejednoznaczne wysyłki, nie są dopasowywane po samym numerze telefonu. [Format zdarzeń i podpis SMSIK](https://www.smsik.pl/poradnik/sms-api-dla-developerow#7-webhooks)
 
 ## Istniejąca konfiguracja serwerowa
 

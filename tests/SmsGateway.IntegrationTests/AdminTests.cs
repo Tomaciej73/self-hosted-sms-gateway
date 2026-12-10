@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -26,6 +28,7 @@ public sealed class AdminTests
         var password = $"Aa1!{Convert.ToHexString(RandomNumberGenerator.GetBytes(18))}";
         var key = $"sk_live_{Convert.ToHexString(RandomNumberGenerator.GetBytes(18))}";
         var rotated = $"sk_live_{Convert.ToHexString(RandomNumberGenerator.GetBytes(18))}";
+        var webhookSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         factory.Overrides["Gateway:Bootstrap:UserName"] = "fixture-admin";
         factory.Overrides["Gateway:Bootstrap:Password"] = password;
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -51,7 +54,7 @@ public sealed class AdminTests
         {
             ["id"] = provider.Id.ToString(), ["type"] = provider.Type, ["name"] = provider.Name,
             ["baseUrl"] = provider.BaseUrl!, ["enabled"] = "true", ["priority"] = "10", ["segmentPrice"] = "1",
-            ["apiKey"] = key
+            ["apiKey"] = key, ["webhookSecret"] = webhookSecret
         };
         var page = await client.GetStringAsync("/admin/providers", ct);
         using var saved = await SubmitAsync(client, "/admin/action/provider", page, form);
@@ -63,8 +66,13 @@ public sealed class AdminTests
         var protectedKey = Assert.IsType<string>(stored.ProtectedApiKey);
         Assert.NotEmpty(protectedKey);
         Assert.DoesNotContain(key, protectedKey);
+        Assert.DoesNotContain(webhookSecret, page);
+        Assert.Contains($"/webhooks/{provider.Id:D}", page);
+        var protectedWebhookSecret = Assert.IsType<string>(stored.ProtectedWebhookSecret);
+        Assert.DoesNotContain(webhookSecret, protectedWebhookSecret);
 
         form["apiKey"] = "";
+        form["webhookSecret"] = "";
         using var edit = await SubmitAsync(client, "/admin/action/provider", page, form);
         Assert.Equal("/admin/providers", edit.Headers.Location?.OriginalString);
         using var health = await SubmitAsync(client, "/admin/action/provider-health", page, new()
@@ -115,7 +123,28 @@ public sealed class AdminTests
         Assert.True(await dispatcher.DispatchOneAsync(ct));
         Assert.Equal((HttpMethod.Post, rotated), smsik.Requests[1]);
         var sent = await db.SmsMessages.AsNoTracking().SingleAsync(ct);
-        Assert.Equal(SmsStatus.Accepted, sent.Status);
+        Assert.Equal(SmsStatus.Unknown, sent.Status);
+        Assert.Equal("1", sent.ProviderMessageId);
+
+        var webhookBody = JsonSerializer.Serialize(new
+        {
+            @event = "sms.delivered",
+            timestamp = DateTimeOffset.UtcNow,
+            data = new { sms_id = 1, price_grosze = 1 }
+        });
+        using var badSignature = await PostSmsikWebhookAsync(client, provider.Id, webhookBody, "a-different-key", ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, badSignature.StatusCode);
+        Assert.False(await db.ProviderDeliveryEvents.AnyAsync(ct));
+        for (var index = 0; index < 2; index++)
+        {
+            using var delivery = await PostSmsikWebhookAsync(client, provider.Id, webhookBody, webhookSecret, ct);
+            Assert.Equal(HttpStatusCode.NoContent, delivery.StatusCode);
+        }
+        await scope.ServiceProvider.GetRequiredService<DeliveryReconciler>().ApplyPendingAsync(10, ct);
+        var delivered = await db.SmsMessages.AsNoTracking().SingleAsync(ct);
+        Assert.Equal(SmsStatus.Delivered, delivered.Status);
+        Assert.NotNull(delivered.DeliveredAt);
+        Assert.Equal(1, await db.ProviderDeliveryEvents.CountAsync(ct));
 
         var mock = await db.SmsProviders.AsNoTracking().SingleAsync(x => x.Type == "mock", ct);
         test["providerId"] = mock.Id.ToString();
@@ -279,6 +308,18 @@ public sealed class AdminTests
         return value;
     }
 
+    private static async Task<HttpResponseMessage> PostSmsikWebhookAsync(HttpClient client, Guid providerId,
+        string body, string secret, CancellationToken ct)
+    {
+        var signature = HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(body));
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/webhooks/{providerId:D}")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+        request.Headers.Add("X-Webhook-Signature", "sha256=" + Convert.ToHexStringLower(signature));
+        return await client.SendAsync(request, ct);
+    }
+
     private sealed class SmsikHandler : HttpMessageHandler
     {
         public const string Recipient = "+48500100200";
@@ -291,7 +332,7 @@ public sealed class AdminTests
                 request.RequestUri?.AbsolutePath);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = JsonContent.Create(new { id = 1, status = "queued", to_number = Recipient, price_grosze = 1 })
+                Content = JsonContent.Create(new { id = 1, status = "pending", to_number = Recipient, price_grosze = 1 })
             });
         }
     }

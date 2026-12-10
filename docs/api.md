@@ -20,4 +20,4 @@ Ustaw adres HTTPS zakończony **/3rdparty/v1/messages**. Dla Basic Auth użyj pr
 
 ## Statusy od dostawców
 
-Worker uzgadnia statusy i utrwala pozycję pollingu tylko dla adapterów z odpowiednią funkcją. Endpoint POST /webhooks/{providerId} weryfikuje HMAC na surowych bajtach, a opcjonalny poprzedni sekret wygasa w ustawionym czasie. Aktywacja wymaga adaptera z potwierdzonym formatem zdarzeń. Obecnie endpoint dla SMSIK zwraca 404, a statusy w testach potwierdza polling Mock.
+Worker uzgadnia statusy i utrwala pozycję pollingu tylko dla adapterów z odpowiednią funkcją. Endpoint POST /webhooks/{providerId} weryfikuje HMAC na surowych bajtach, a opcjonalny poprzedni sekret wygasa w ustawionym czasie. Aktywacja wymaga adaptera z potwierdzonym formatem zdarzeń. Dla SMSIK bramka obsługuje podpisane zdarzenia `sms.sent`, `sms.delivered` i `sms.failed`. [Konfiguracja webhooka w panelu](smsik.md#statusy-z-webhooka).

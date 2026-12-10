@@ -84,7 +84,7 @@ public static class AdminEndpoints
                         Id = form.OptionalId("id") ?? Guid.Empty, Name = form.Text("name"), Type = form.Text("type"),
                         Enabled = form.Flag("enabled"), Priority = form.Number("priority"), BaseUrl = form.Optional("baseUrl"),
                         CredentialReference = form.Optional("credentialReference"), SegmentPriceMinorUnits = form.OptionalAmount("segmentPrice")
-                    }, actor, ct, form.Optional("apiKey"));
+                    }, actor, ct, form.Optional("apiKey"), form.Optional("webhookSecret"));
                     break;
                 case "provider-health":
                     var provider = await db.SmsProviders.AsNoTracking().SingleOrDefaultAsync(x => x.Id == form.Id("providerId"), ct) ??
