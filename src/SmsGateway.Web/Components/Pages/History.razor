@@ -7,9 +7,15 @@
 @inject AdminFilters Filters
 @inject GatewayOptions Options
 
+@if (detailId is { } id)
+{
+    <MessageDetail Id="@id" />
+    return;
+}
+
 <PageTitle>Historia SMS - SMS Gateway</PageTitle>
 <h1>Historia SMS</h1>
-<form class="card form-grid" method="post" action="/admin/message-filter">
+<form class="card form-grid" method="post" action="/admin/messages" @formname="history-filter" @onsubmit="LoadHistoryAsync">
     <AntiforgeryToken />
     <label>Od dnia UTC<input type="date" name="from" value="@(selection?.From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))" /></label>
     <label>Do dnia UTC<input type="date" name="to" value="@(selection?.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))" /></label>
@@ -26,13 +32,21 @@
     <label>Treść<input type="search" name="text" value="@selection?.Text" /></label>
     <div class="actions"><button type="submit">Filtruj</button><a href="/admin/messages">Wyczyść</a></div>
 </form>
+<form id="history-navigation" method="post" action="/admin/messages" @formname="history-navigation" @onsubmit="LoadHistoryAsync" hidden>
+    <AntiforgeryToken />
+    <input type="hidden" name="filter" value="@filterToken" />
+</form>
+<form id="message-detail" method="post" action="/admin/messages" @formname="message-detail" @onsubmit="ShowMessageAsync" hidden>
+    <AntiforgeryToken />
+</form>
 @if (filterError is not null)
 {
     <p class="card" role="alert">@filterError</p>
 }
 @if (result is { } history)
 {
-    <div class="section-head"><p>@history.Total wiadomości</p><a class="button secondary" href="@ExportUrl()">Eksport CSV</a></div>
+    <div class="section-head"><p>@history.Total wiadomości</p>
+        <button class="secondary" type="submit" form="history-navigation" formaction="/admin/messages/export">Eksport CSV</button></div>
     <section class="card table-card">
         <div class="table-wrap">
             <table>
@@ -44,7 +58,8 @@
                     <tr><td>@Display.Utc(row.CreatedAt)</td><td>@row.ClientApplication.Name</td><td>@(row.Recipient ?? "Usunięto")</td>
                         <td class="truncate">@row.Message</td><td>@row.Provider.Name</td><td>@Display.Status(row.Status)</td>
                         <td>@Display.Cost(row.ActualCostMinorUnits, row.Currency, Options)</td><td>@(row.ActualSegmentCount?.ToString() ?? $"≈ {row.EstimatedSegmentCount}")</td>
-                        <td>@row.AttemptCount</td><td><a href="@($"/admin/messages/{row.Id}")"><code>@row.Id</code></a></td></tr>
+                        <td>@row.AttemptCount</td><td><button class="secondary" type="submit" form="message-detail"
+                            name="messageId" value="@row.Id"><code>@row.Id</code></button></td></tr>
                 }
                 </tbody>
             </table>
@@ -52,35 +67,45 @@
         @if (history.Total == 0) { <p class="empty">Brak wiadomości spełniających filtry.</p> }
     </section>
     <nav class="pagination" aria-label="Strony historii">
-        @if (history.PageNumber > 1) { <a href="@PageUrl(history.PageNumber - 1)">Poprzednia</a> }
+        @if (history.PageNumber > 1) { <button class="secondary" type="submit" form="history-navigation" name="page" value="@(history.PageNumber - 1)">Poprzednia</button> }
         <span>Strona @history.PageNumber</span>
-        @if ((long)history.PageNumber * history.PageSize < history.Total) { <a href="@PageUrl(history.PageNumber + 1)">Następna</a> }
+        @if ((long)history.PageNumber * history.PageSize < history.Total) { <button class="secondary" type="submit" form="history-navigation" name="page" value="@(history.PageNumber + 1)">Następna</button> }
     </nav>
 }
 
 @code {
-    [SupplyParameterFromQuery] public string? Page { get; set; }
-    [SupplyParameterFromQuery] public string? Filter { get; set; }
-    [SupplyParameterFromQuery] public string? Application { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
 
     private Page<SmsMessage>? result;
     private HistoryFilter? selection;
+    private string? filterToken;
     private string? filterError;
+    private Guid? detailId;
     private ClientApplication[] applications = [];
     private SmsProvider[] providers = [];
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnInitializedAsync() => HttpMethods.IsPost(HttpContext.Request.Method)
+        ? Task.CompletedTask : LoadHistoryAsync();
+
+    private async Task LoadHistoryAsync()
     {
-        applications = await Db.ClientApplications.AsNoTracking().OrderBy(x => x.Name).ToArrayAsync();
-        providers = await Db.SmsProviders.AsNoTracking().OrderBy(x => x.Name).ToArrayAsync();
+        var ct = HttpContext.RequestAborted;
+        var form = HttpMethods.IsPost(HttpContext.Request.Method) ? await HttpContext.Request.ReadFormAsync(ct) : null;
+        applications = await Db.ClientApplications.AsNoTracking().OrderBy(x => x.Name).ToArrayAsync(ct);
+        providers = await Db.SmsProviders.AsNoTracking().OrderBy(x => x.Name).ToArrayAsync(ct);
         try
         {
-            selection = Filters.Read(HttpContext.User, Filter);
-            if (string.IsNullOrEmpty(Filter) && Guid.TryParse(Application, out var appId))
-                selection = selection with { Application = appId };
-            result = await Messages.PaginateAsync(Queries.History(selection),
-                int.TryParse(Page, out var number) ? number : null, null, HttpContext.RequestAborted);
+            filterToken = form?.Optional("filter");
+            if (form is not null && !form.ContainsKey("filter"))
+            {
+                selection = Filters.Parse(form);
+                filterToken = Filters.Protect(HttpContext.User, selection);
+            }
+            else
+                selection = Filters.Read(HttpContext.User, filterToken);
+
+            var page = int.TryParse(form?.Optional("page"), out var number) ? number : (int?)null;
+            result = await Messages.PaginateAsync(Queries.History(selection), page, null, ct);
         }
         catch (GatewayException error)
         {
@@ -89,9 +114,9 @@
         }
     }
 
-    private string PageUrl(int value) => "/admin/messages?page=" + value.ToString(CultureInfo.InvariantCulture) + FilterQuery("&");
-    private string ExportUrl() => "/admin/messages/export" + FilterQuery("?");
-    private string FilterQuery(string separator) => !string.IsNullOrEmpty(Filter)
-        ? separator + "filter=" + Uri.EscapeDataString(Filter)
-        : selection?.Application is { } id ? separator + "application=" + id : "";
+    private async Task ShowMessageAsync()
+    {
+        var form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
+        detailId = form.Id("messageId");
+    }
 }

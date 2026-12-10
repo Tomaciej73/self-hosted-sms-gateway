@@ -12,15 +12,18 @@ namespace SmsGateway.Web.Admin;
 
 public sealed class AdminFilters(IDataProtectionProvider protection, GatewayOptions options)
 {
-    public string Protect(ClaimsPrincipal account, IFormCollection form)
+    public HistoryFilter Parse(IFormCollection form)
     {
         var filter = new HistoryFilter(ParseGuid(form.Optional("application")), ParseGuid(form.Optional("provider")),
             Enum.TryParse<SmsStatus>(form.Optional("status"), out var status) && Enum.IsDefined(status) ? status : null,
             ParseDate(form.Optional("from")), ParseDate(form.Optional("to")), form.Optional("recipient"), form.Optional("text"));
         if (filter.Recipient?.Length > 16 || filter.Text?.Length > options.Defaults.MaxMessageLength)
             throw SubmissionRules.Invalid("invalid_search", "Podany filtr jest zbyt długi.");
-        return Protector(account).Protect(JsonSerializer.Serialize(filter), TimeSpan.FromMinutes(options.AdminSessionMinutes));
+        return filter;
     }
+
+    public string Protect(ClaimsPrincipal account, HistoryFilter filter) =>
+        Protector(account).Protect(JsonSerializer.Serialize(filter), TimeSpan.FromMinutes(options.AdminSessionMinutes));
 
     public HistoryFilter Read(ClaimsPrincipal account, string? token)
     {

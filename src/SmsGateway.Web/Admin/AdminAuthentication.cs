@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -41,6 +42,8 @@ public static class AdminAuthentication
                 cookie.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
                 cookie.ExpireTimeSpan = TimeSpan.FromMinutes(options.AdminSessionMinutes);
                 cookie.SlidingExpiration = false;
+                cookie.Events.OnRedirectToLogin = WithoutQuery(cookie.Events.OnRedirectToLogin);
+                cookie.Events.OnRedirectToAccessDenied = WithoutQuery(cookie.Events.OnRedirectToAccessDenied);
             });
         builder.Services.AddAntiforgery(antiforgery =>
         {
@@ -52,7 +55,15 @@ public static class AdminAuthentication
         builder.Services.AddAuthorizationBuilder().AddPolicy(Policy, policy => policy
             .AddAuthenticationSchemes(IdentityConstants.ApplicationScheme).RequireRole(Role));
         builder.Services.AddCascadingAuthenticationState();
+        builder.Services.AddSingleton<AdminNotices>();
     }
+
+    private static Func<RedirectContext<CookieAuthenticationOptions>, Task> WithoutQuery(
+        Func<RedirectContext<CookieAuthenticationOptions>, Task> redirect) => context =>
+    {
+        context.RedirectUri = context.RedirectUri.Split('?', 2)[0];
+        return redirect(context);
+    };
 
     public static async Task BootstrapAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
