@@ -3,6 +3,7 @@
 @inject GatewayDbContext Db
 @inject SmsProviderRegistry Registry
 @inject GatewayOptions Options
+@inject GatewayOptions Options
 
 <PageTitle>Dostawcy - SMS Gateway</PageTitle>
 <h1>Dostawcy SMS</h1>
@@ -17,6 +18,7 @@
     var adapter = Registry.Find(provider.Type);
     var issue = adapter?.ConfigurationProblem(provider);
     var simulation = adapter?.IsSimulation == true;
+    var phoneHintId = $"test-phone-hint-{provider.Id:N}";
     <section class="card">
         <div class="section-head">
             <h2>@provider.Name <small class="muted">@(simulation ? "· Symulacja" : "· Rzeczywiste SMS-y")</small></h2>
@@ -53,7 +55,12 @@
                     <input type="hidden" name="providerId" value="@provider.Id" />
                     <label>Aplikacja<select name="applicationId">@foreach (var app in applications)
                         { <option value="@app.Id">@app.Name</option> }</select></label>
-                    <label>Numer E.164<input name="recipient" type="tel" required /></label>
+                    <label>
+                        Numer telefonu
+                        <input name="recipient" type="tel" autocomplete="tel" placeholder="np. 500 100 200"
+                               aria-describedby="@phoneHintId" required />
+                        <small class="muted" id="@phoneHintId">Wpisz @Options.AdminTestNationalNumberLength cyfr, a dodamy @Options.AdminTestCountryCode. Możesz też podać pełny numer z kodem kraju.</small>
+                    </label>
                     <label class="span">Treść<textarea name="message" rows="2" required></textarea></label>
                     @if (!simulation)
                     {

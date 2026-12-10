@@ -140,6 +140,12 @@ public static class GatewaySecurity
         Require(options.Currency.Length == 3 && options.Currency.All(char.IsAsciiLetterUpper), nameof(options.Currency),
             "podaj trzyliterowy kod waluty wielkimi literami.");
         Require(options.CurrencyMinorDigits is >= 0 and <= 6, nameof(options.CurrencyMinorDigits), "ustaw wartość od 0 do 6.");
+        var testCountryCode = options.AdminTestCountryCode;
+        Require(testCountryCode.Length is >= 2 and <= 4 && testCountryCode[0] == '+' &&
+            testCountryCode[1] is >= '1' and <= '9' && testCountryCode[1..].All(char.IsAsciiDigit),
+            nameof(options.AdminTestCountryCode), "podaj znak + i kod kraju.");
+        Require(options.AdminTestNationalNumberLength > 0 && options.AdminTestNationalNumberLength <= 16 - testCountryCode.Length,
+            nameof(options.AdminTestNationalNumberLength), "podaj długość numeru krajowego zgodną z E.164.");
         Require(!string.IsNullOrWhiteSpace(options.DataDirectory), nameof(options.DataDirectory), "podaj katalog bazy.");
         Require(!string.IsNullOrWhiteSpace(options.KeyDirectory), nameof(options.KeyDirectory), "podaj katalog kluczy.");
         Require(!string.IsNullOrWhiteSpace(options.BackupDirectory), nameof(options.BackupDirectory), "podaj katalog kopii.");

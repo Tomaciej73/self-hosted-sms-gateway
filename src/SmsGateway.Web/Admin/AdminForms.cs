@@ -1,4 +1,6 @@
 using System.Globalization;
+using SmsGateway.Application;
+using SmsGateway.Application.Providers;
 using SmsGateway.Application.Queue;
 
 namespace SmsGateway.Web.Admin;
@@ -10,6 +12,25 @@ internal static class AdminForms
         string.IsNullOrWhiteSpace(form.Text(name)) ? null : form.Text(name).Trim();
 
     public static bool Flag(this IFormCollection form, string name) => form[name].Any(value => value is "on" or "true" or "1");
+
+    public static string TestPhoneNumber(this IFormCollection form, GatewayOptions options)
+    {
+        var number = new string(form.Text("recipient").Where(character =>
+            !char.IsWhiteSpace(character) && character is not ('-' or '(' or ')')).ToArray());
+        var countryCode = options.AdminTestCountryCode;
+        var nationalLength = options.AdminTestNationalNumberLength;
+        if (number.StartsWith("00", StringComparison.Ordinal))
+            number = "+" + number[2..];
+        else if (number.Length == nationalLength && number.All(char.IsAsciiDigit))
+            number = countryCode + number;
+
+        if (!ProviderIdentity.IsE164(number) ||
+            (number.StartsWith(countryCode, StringComparison.Ordinal) && number.Length != countryCode.Length + nationalLength))
+            throw SubmissionRules.Invalid("invalid_recipient",
+                $"Podaj {nationalLength} cyfr dla numeru {countryCode} lub wpisz pełny numer z kodem kraju.");
+
+        return number;
+    }
 
     public static Guid? OptionalId(this IFormCollection form, string name) =>
         form.Optional(name) is not { } value ? null : Guid.TryParse(value, out var id) ? id : throw Invalid(name);

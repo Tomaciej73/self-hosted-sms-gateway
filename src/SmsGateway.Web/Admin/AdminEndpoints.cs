@@ -103,7 +103,7 @@ public static class AdminEndpoints
                     var testAdapter = registry.Find(testProvider.Type) ??
                         throw SubmissionRules.Invalid("invalid_provider", "Typ dostawcy nie jest obsługiwany.");
                     var standalone = testAdapter.IsSimulation || testProvider.ProtectedApiKey is not null;
-                    var recipient = form.Text("recipient").Trim();
+                    var recipient = form.TestPhoneNumber(options);
                     if (!testAdapter.IsSimulation && !form.Flag("confirm"))
                         throw SubmissionRules.Invalid("live_test_confirmation_required", "Potwierdź płatną wysyłkę testową.");
                     if (!standalone && (!options.AllowLiveTest ||

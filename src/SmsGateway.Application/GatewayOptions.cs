@@ -40,6 +40,8 @@ public sealed class GatewayOptions
     public int LastUsedWriteIntervalSeconds { get; set; }
     public bool AllowLiveTest { get; set; }
     public string? AdminTestRecipient { get; set; }
+    public string AdminTestCountryCode { get; set; } = "";
+    public int AdminTestNationalNumberLength { get; set; }
     public string[] TrustedProxies { get; set; } = [];
     public GatewaySettings Defaults { get; set; } = new();
     public UsagePolicy GlobalPolicy { get; set; } = new();

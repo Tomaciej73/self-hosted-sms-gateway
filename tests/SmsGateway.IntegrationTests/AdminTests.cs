@@ -80,21 +80,30 @@ public sealed class AdminTests
         page = await client.GetStringAsync("/admin/providers", ct);
         Assert.Contains(rotated[..10], page);
         Assert.DoesNotContain(rotated, page);
+        Assert.Contains("Numer telefonu", page);
+        Assert.Contains("500 100 200", page);
         var test = new Dictionary<string, string>
         {
             ["providerId"] = provider.Id.ToString(), ["applicationId"] = application.Id.ToString(),
-            ["recipient"] = SmsikHandler.Recipient, ["message"] = "SMSIK test"
+            ["recipient"] = "500 100 200", ["message"] = "SMSIK test"
         };
         using var unconfirmed = await SubmitAsync(client, "/admin/action/test-sms", page, test);
         Assert.Equal("/admin/providers", unconfirmed.Headers.Location?.OriginalString);
         Assert.False(await db.SmsMessages.AnyAsync(ct));
 
         test["confirm"] = "true";
+        test["recipient"] = "+48 500 100";
+        using var incomplete = await SubmitAsync(client, "/admin/action/test-sms", page, test);
+        Assert.Equal("/admin/providers", incomplete.Headers.Location?.OriginalString);
+        Assert.False(await db.SmsMessages.AnyAsync(ct));
+
+        test["recipient"] = "500 100 200";
         using var queued = await SubmitAsync(client, "/admin/action/test-sms", page, test);
         Assert.Equal("/admin/providers", queued.Headers.Location?.OriginalString);
         var pending = await db.SmsMessages.AsNoTracking().SingleAsync(ct);
         Assert.True(pending.IsStandaloneTest);
         Assert.False(pending.IsSimulated);
+        Assert.Equal(SmsikHandler.Recipient, pending.Recipient);
         var settings = await db.GatewaySettings.AsNoTracking().SingleAsync(ct);
         Assert.False(settings.SendingEnabled);
         Assert.True(settings.DryRun);
@@ -110,12 +119,14 @@ public sealed class AdminTests
 
         var mock = await db.SmsProviders.AsNoTracking().SingleAsync(x => x.Type == "mock", ct);
         test["providerId"] = mock.Id.ToString();
+        test["recipient"] = "+48 (500) 100-200";
         test.Remove("confirm");
         using var simulated = await SubmitAsync(client, "/admin/action/test-sms", page, test);
         Assert.Equal("/admin/providers", simulated.Headers.Location?.OriginalString);
         Assert.True(await dispatcher.DispatchOneAsync(ct));
         var mockMessage = await db.SmsMessages.AsNoTracking().SingleAsync(x => x.ProviderId == mock.Id, ct);
         Assert.True(mockMessage.IsSimulated);
+        Assert.Equal(SmsikHandler.Recipient, mockMessage.Recipient);
         Assert.Equal(SmsStatus.Accepted, mockMessage.Status);
         Assert.Equal(2, smsik.Requests.Count);
     }
