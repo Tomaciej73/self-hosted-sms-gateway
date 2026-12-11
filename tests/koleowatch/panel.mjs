@@ -19,8 +19,8 @@ try {
   await page.locator('input[name="password"]').fill(process.env.GATEWAY_TEST_PASSWORD)
   await page.getByRole('button', { name: 'Zaloguj' }).click()
   await page.waitForURL('**/admin')
-  for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: 880 })
+  for (const [width, height] of [[1440, 880], [393, 852], [852, 393]]) {
+    await page.setViewportSize({ width, height })
     for (const section of ['Przegląd', 'Historia SMS', 'Aplikacje', 'Dostawcy', 'Ustawienia', 'Dziennik audytowy']) {
       const link = page.getByRole('navigation').getByRole('link', { name: section })
       await link.click()
@@ -28,6 +28,19 @@ try {
       assert.equal(await link.getAttribute('aria-current'), 'page')
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         section + ' exceeds viewport ' + width)
+      if (section === 'Aplikacje') {
+        await page.locator('summary').getByText('Klucze API', { exact: true }).first().click()
+      }
+      if (section === 'Historia SMS' || section === 'Aplikacje') {
+        const fields = page.locator('input[type="date"]:visible')
+        assert.equal(await fields.count(), section === 'Historia SMS' ? 2 : 1)
+        const overflowing = await fields.evaluateAll(inputs => inputs.filter(input => {
+          const field = input.getBoundingClientRect()
+          const label = input.closest('label').getBoundingClientRect()
+          return field.left < label.left - 1 || field.right > label.right + 1
+        }).map(input => input.name))
+        assert.deepEqual(overflowing, [], section + ' date fields overflow at ' + width + '×' + height)
+      }
     }
   }
 
@@ -41,7 +54,7 @@ try {
   await page.getByRole('button', { name: 'Wyloguj' }).click()
   await page.waitForURL('**/admin/login')
   assert.deepEqual(errors, [])
-  console.log('Chromium panel passed: six pages, two viewport widths, theme persistence and logout.')
+  console.log('Chromium panel passed: desktop and phone layouts in both orientations, date fields, theme and logout.')
 } finally {
   await browser.close()
 }

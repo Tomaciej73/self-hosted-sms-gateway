@@ -415,6 +415,17 @@ input:not([type="checkbox"], [type="hidden"]), textarea, select {
     color: var(--ink);
 }
 
+/* iOS WebKit can add padding beyond the width of a native date field. */
+input[type="date"] {
+    appearance: none;
+    max-width: 100%;
+}
+
+input[type="date"]::-webkit-date-and-time-value {
+    min-height: 1lh;
+    text-align: start;
+}
+
 .theme-label select { width: auto; }
 textarea { resize: vertical; }
 input::placeholder, textarea::placeholder { color: var(--secondary); opacity: 1; }
@@ -482,6 +493,15 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .empty { padding: 0 .7rem .45rem; }
 .pagination { justify-content: center; }
 code { font-size: .87em; overflow-wrap: anywhere; }
+
+@media (pointer: coarse) {
+    input:not([type="checkbox"], [type="hidden"]), textarea, select {
+        font-size: 1rem;
+        min-height: 2.75rem;
+    }
+
+    button, .button { min-height: 2.75rem; }
+}
 
 @media (max-width: 57rem) {
     .workspace:has(.menu) { grid-template-columns: minmax(0, 1fr); }
