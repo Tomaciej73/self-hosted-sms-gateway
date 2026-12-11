@@ -1,9 +1,13 @@
 @inherits LayoutComponentBase
 @using Microsoft.AspNetCore.Components.Routing
 
+<a class="skip-link" href="#content">Przejdź do treści</a>
 <header class="topbar">
     <div class="frame bar">
-        <a class="brand" href="/">SMS Gateway</a>
+        <a class="brand" href="/">
+            <span class="brand-mark" aria-hidden="true"></span>
+            SMS Gateway
+        </a>
         <div class="bar-actions">
             <label class="theme-label">Motyw
                 <select data-theme-select aria-label="Motyw kolorystyczny">
@@ -36,5 +40,5 @@
             </nav>
         </Authorized>
     </AuthorizeView>
-    <main id="content">@Body</main>
+    <main id="content" tabindex="-1">@Body</main>
 </div>

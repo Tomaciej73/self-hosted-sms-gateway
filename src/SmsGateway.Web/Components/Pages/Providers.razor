@@ -3,7 +3,6 @@
 @inject GatewayDbContext Db
 @inject SmsProviderRegistry Registry
 @inject GatewayOptions Options
-@inject GatewayOptions Options
 
 <PageTitle>Dostawcy - SMS Gateway</PageTitle>
 <h1>Dostawcy SMS</h1>
@@ -22,7 +21,7 @@
     <section class="card">
         <div class="section-head">
             <h2>@provider.Name <small class="muted">@(simulation ? "· Symulacja" : "· Rzeczywiste SMS-y")</small></h2>
-            <strong>@(provider.Enabled ? "Aktywny" : "Wyłączony")</strong>
+            <span class="pill @(provider.Enabled ? "tone-success" : null)">@(provider.Enabled ? "Aktywny" : "Wyłączony")</span>
         </div>
         @if (simulation)
         {

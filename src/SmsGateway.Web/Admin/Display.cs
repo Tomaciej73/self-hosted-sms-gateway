@@ -23,6 +23,15 @@ public static class Display
         _ => status.ToString()
     };
 
+    public static string StatusTone(SmsStatus status) => status switch
+    {
+        SmsStatus.Delivered => "tone-success",
+        SmsStatus.Processing or SmsStatus.Accepted or SmsStatus.Sent => "tone-info",
+        SmsStatus.RetryScheduled or SmsStatus.Unknown => "tone-warning",
+        SmsStatus.Failed or SmsStatus.Expired => "tone-danger",
+        _ => ""
+    };
+
     public static string Cost(long? amount, string currency, GatewayOptions options)
     {
         if (amount is not { } minor)

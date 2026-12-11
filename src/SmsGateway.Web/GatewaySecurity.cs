@@ -4,6 +4,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.StaticAssets;
 using Microsoft.Extensions.Options;
 using SmsGateway.Application;
 using SmsGateway.Web.Api;
@@ -43,7 +44,9 @@ public static class GatewaySecurity
             context.Response.OnStarting(() =>
             {
                 headers["X-Correlation-ID"] = context.TraceIdentifier;
-                headers.CacheControl = "no-store";
+                if (context.GetEndpoint()?.Metadata.GetMetadata<StaticAssetDescriptor>() is null ||
+                    context.Response.StatusCode >= StatusCodes.Status400BadRequest)
+                    headers.CacheControl = "no-store";
                 headers.XContentTypeOptions = "nosniff";
                 headers["Referrer-Policy"] = "no-referrer";
                 headers.ContentSecurityPolicy = "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; form-action 'self'";

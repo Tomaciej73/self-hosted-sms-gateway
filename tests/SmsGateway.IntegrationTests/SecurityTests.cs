@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -52,6 +53,28 @@ public sealed class SecurityTests
         using var rateLimited = await client.GetAsync("/api/v1/messages", ct);
         Assert.Equal(HttpStatusCode.TooManyRequests, rateLimited.StatusCode);
         Assert.NotNull(rateLimited.Headers.RetryAfter);
+    }
+
+    [Fact]
+    public async Task FingerprintedStylesheetCanBeCachedWhileLoginPageCannot()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var gateway = new GatewayFactory();
+        gateway.Overrides["EnableStaticAssetsDevelopmentCaching"] = "true";
+        using var client = gateway.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+
+        using var login = await client.GetAsync("/admin/login", ct);
+        login.EnsureSuccessStatusCode();
+        Assert.True(login.Headers.CacheControl?.NoStore);
+        var html = await login.Content.ReadAsStringAsync(ct);
+        var stylesheet = Regex.Match(html, "href=\"(gateway\\.[a-z0-9]+\\.css)\"").Groups[1].Value;
+        Assert.NotEmpty(stylesheet);
+
+        using var styles = await client.GetAsync($"/{stylesheet}", ct);
+        Assert.Equal(HttpStatusCode.OK, styles.StatusCode);
+        Assert.Equal("text/css", styles.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("immutable", styles.Headers.GetValues("Cache-Control").Single());
+        Assert.Contains("frame-ancestors 'none'", styles.Headers.GetValues("Content-Security-Policy").Single());
     }
 
     [Fact]

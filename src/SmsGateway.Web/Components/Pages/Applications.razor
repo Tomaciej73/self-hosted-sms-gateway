@@ -23,8 +23,14 @@
 @foreach (var app in applications)
 {
     <section class="card">
-        <div class="section-head"><h2>@app.Name</h2><strong>@(app.Enabled ? "Aktywna" : "Wyłączona")</strong></div>
-        <p class="muted">@app.Description</p>
+        <div class="section-head">
+            <h2>@app.Name</h2>
+            <span class="pill @(app.Enabled ? "tone-success" : null)">@(app.Enabled ? "Aktywna" : "Wyłączona")</span>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(app.Description))
+        {
+            <p class="muted">@app.Description</p>
+        }
         <p><button class="secondary" type="submit" form="application-history" name="application" value="@app.Id">Historia i koszty</button></p>
         <details>
             <summary>Dane aplikacji</summary>

@@ -3,15 +3,17 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link href="/gateway.css" rel="stylesheet" />
+    <base href="/" />
+    <link href="@Assets["gateway.css"]" rel="stylesheet" />
+    <script src="@Assets["gateway.js"]" defer></script>
     <title>Nowy klucz API - SMS Gateway</title>
 </head>
 <body>
     <main class="frame key-result">
-        <section class="card">
+        <section class="card entry-card">
             <h1>Nowy klucz API</h1>
             <p>Zapisz pełny klucz teraz. Ten widok pokazuje go jednorazowo.</p>
-            <label>Pełny klucz<textarea rows="2" readonly>@Secret</textarea></label>
+            <label>Pełny klucz<textarea class="secret-value" rows="3" readonly>@Secret</textarea></label>
             <p>Login do adaptera Basic Auth <code>@Prefix</code></p>
             <a class="button" href="/admin/applications">Wróć do aplikacji</a>
         </section>

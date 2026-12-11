@@ -224,6 +224,7 @@ public sealed class AdminTests
         });
         var secretPage = await keyResult.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, keyResult.StatusCode);
+        Assert.True(keyResult.Headers.CacheControl?.NoStore);
         var secret = Regex.Match(secretPage, @"<textarea[^>]*>\s*([a-f0-9.]{81})\s*</textarea>").Groups[1].Value;
         Assert.NotEmpty(secret);
         Assert.DoesNotContain(secret, await client.GetStringAsync("/admin/applications", TestContext.Current.CancellationToken));

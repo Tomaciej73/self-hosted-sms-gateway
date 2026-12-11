@@ -182,11 +182,11 @@ app.UseGatewaySecurity();
 app.UseExceptionHandler(new ExceptionHandlerOptions { SuppressDiagnosticsCallback = _ => true });
 app.UseStatusCodePages(context => RequestErrors.Error(context.HttpContext, context.HttpContext.Response.StatusCode,
     "http_error", "Żądanie nie zostało obsłużone.").ExecuteAsync(context.HttpContext));
-app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 app.UseAntiforgery();
+app.MapStaticAssets();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready");
 app.MapOpenApi();
