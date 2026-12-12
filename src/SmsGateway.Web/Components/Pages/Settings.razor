@@ -1,11 +1,21 @@
 @page "/admin/settings"
 @attribute [Authorize(Policy = AdminAuthentication.Policy)]
+@using Microsoft.AspNetCore.Identity
 @inject GatewayDbContext Db
 @inject GatewayOptions Options
+@inject UserManager<IdentityUser> Users
 
 <PageTitle>Ustawienia - SMS Gateway</PageTitle>
 <h1>Ustawienia bramki</h1>
 <Notice />
+<section class="card">
+    <div class="section-head">
+        <h2>Logowanie dwuskładnikowe</h2>
+        <strong class="pill @(twoFactor ? "tone-success" : "tone-warning")">@(twoFactor ? "Włączone" : "Wyłączone")</strong>
+    </div>
+    <p class="muted">Po wpisaniu hasła potwierdzasz logowanie kodem z aplikacji w telefonie.</p>
+    <a class="button secondary" href="/admin/two-factor">@(twoFactor ? "Zarządzaj 2FA" : "Skonfiguruj 2FA")</a>
+</section>
 @if (settings is { } current)
 {
     <section class="card">
@@ -46,11 +56,14 @@
 </section>
 
 @code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
+    private bool twoFactor;
     private GatewaySettings? settings;
     private UsagePolicy? policy;
 
     protected override async Task OnInitializedAsync()
     {
+        twoFactor = (await Users.GetUserAsync(HttpContext.User))?.TwoFactorEnabled == true;
         settings = await Db.GatewaySettings.AsNoTracking().SingleAsync();
         policy = await Db.UsagePolicies.AsNoTracking().SingleAsync(x => x.ClientApplicationId == null);
     }

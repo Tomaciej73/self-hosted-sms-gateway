@@ -1,0 +1,34 @@
+@page "/admin/verify"
+@using Microsoft.AspNetCore.Identity
+@inject SignInManager<IdentityUser> SignIn
+@inject NavigationManager Navigation
+
+<PageTitle>Potwierdź logowanie - SMS Gateway</PageTitle>
+<section class="card narrow entry-card">
+    <h1>Potwierdź logowanie</h1>
+    <Notice Error="true" />
+    <p class="muted">Wpisz 6 cyfr z aplikacji uwierzytelniającej lub jeden z zapisanych kodów odzyskiwania.</p>
+    <form action="/admin/verify/confirm" method="post" class="fields">
+        <AntiforgeryToken />
+        <label>Kod jednorazowy
+            <input name="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40" required autofocus />
+        </label>
+        <button type="submit">Potwierdź i zaloguj się</button>
+    </form>
+    <form action="/admin/verify/cancel" method="post" class="fields">
+        <AntiforgeryToken />
+        <button type="submit" class="secondary">Anuluj logowanie</button>
+    </form>
+</section>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (SignIn.IsSignedIn(HttpContext.User))
+            Navigation.NavigateTo("/admin");
+        else if (await SignIn.GetTwoFactorAuthenticationUserAsync() is not { TwoFactorEnabled: true })
+            Navigation.NavigateTo("/admin/login");
+    }
+}

@@ -34,6 +34,9 @@ public sealed class GatewayOptions
     public int IpRequestsPerMinute { get; set; }
     public int LoginRequestsPerMinute { get; set; }
     public int AdminSessionMinutes { get; set; }
+    public string AdminTotpIssuer { get; set; } = "";
+    public int AdminTwoFactorMinutes { get; set; }
+    public int AdminRecoveryCodeCount { get; set; }
     public int AdminLockoutMinutes { get; set; }
     public int AdminFailedAttempts { get; set; }
     public int AdminMinimumPasswordLength { get; set; }

@@ -23,7 +23,39 @@ public static class AdminAuthentication
             options.XmlRepository = new FileSystemXmlRepository(new DirectoryInfo(paths.KeyDirectory), loggerFactory);
         });
 
-        builder.Services.AddIdentity<IdentityUser, IdentityRole>().AddEntityFrameworkStores<GatewayDbContext>();
+        builder.Services.AddIdentity<IdentityUser, IdentityRole>()
+            .AddEntityFrameworkStores<GatewayDbContext>()
+            .AddTokenProvider<AdminSecondFactor>(TokenOptions.DefaultAuthenticatorProvider);
+        builder.Services.AddMemoryCache();
+        builder.Services.AddSingleton<LoginTickets>();
+        builder.Services.AddOptions<CookieAuthenticationOptions>(IdentityConstants.TwoFactorUserIdScheme)
+            .Configure<GatewayOptions, LoginTickets>((cookie, options, tickets) =>
+            {
+                cookie.Cookie.Name = builder.Environment.IsDevelopment() ? "SmsGateway.Pending" : "__Host-SmsGateway.Pending";
+                cookie.Cookie.Path = "/";
+                cookie.Cookie.HttpOnly = true;
+                cookie.Cookie.SameSite = SameSiteMode.Strict;
+                cookie.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+                    ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+                cookie.ExpireTimeSpan = TimeSpan.FromMinutes(options.AdminTwoFactorMinutes);
+                cookie.SlidingExpiration = false;
+                cookie.SessionStore = tickets;
+                cookie.Events.OnSigningIn = async context =>
+                {
+                    // The temporary Identity principal carries the user ID as its name.
+                    var users = context.HttpContext.RequestServices.GetRequiredService<UserManager<IdentityUser>>();
+                    var user = await users.FindByIdAsync(context.Principal!.Identity!.Name!);
+                    context.Properties.SetString("stamp", user?.SecurityStamp);
+                };
+                cookie.Events.OnValidatePrincipal = async context =>
+                {
+                    var users = context.HttpContext.RequestServices.GetRequiredService<UserManager<IdentityUser>>();
+                    var user = await users.FindByIdAsync(context.Principal!.Identity!.Name!);
+                    if (user is not { TwoFactorEnabled: true, SecurityStamp: not null } ||
+                        user.SecurityStamp != context.Properties.GetString("stamp"))
+                        context.RejectPrincipal();
+                };
+            });
         builder.Services.AddOptions<IdentityOptions>().Configure<GatewayOptions>((identity, options) =>
         {
             identity.Password.RequiredLength = options.AdminMinimumPasswordLength;
@@ -42,6 +74,16 @@ public static class AdminAuthentication
                 cookie.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
                 cookie.ExpireTimeSpan = TimeSpan.FromMinutes(options.AdminSessionMinutes);
                 cookie.SlidingExpiration = false;
+                // Invalidate other sessions immediately on changes to the second factor,
+                // without refreshing the fixed administrator session lifetime.
+                cookie.Events.OnValidatePrincipal = async context =>
+                {
+                    if (!context.Request.Path.StartsWithSegments("/admin"))
+                        return;
+                    var signIn = context.HttpContext.RequestServices.GetRequiredService<SignInManager<IdentityUser>>();
+                    if (await signIn.ValidateSecurityStampAsync(context.Principal) is null)
+                        context.RejectPrincipal();
+                };
                 cookie.Events.OnRedirectToLogin = WithoutQuery(cookie.Events.OnRedirectToLogin);
                 cookie.Events.OnRedirectToAccessDenied = WithoutQuery(cookie.Events.OnRedirectToAccessDenied);
             });

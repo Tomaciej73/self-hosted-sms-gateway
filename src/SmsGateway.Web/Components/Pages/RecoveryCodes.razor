@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <base href="/" />
+    <link href="@Assets["gateway.css"]" rel="stylesheet" />
+    <script src="@Assets["gateway.js"]" defer></script>
+    <title>Kody odzyskiwania - SMS Gateway</title>
+</head>
+<body>
+    <main class="frame key-result">
+        <section class="card entry-card">
+            <h1>Kody odzyskiwania</h1>
+            <p class="notice">Logowanie dwuskładnikowe jest włączone.</p>
+            @if (LastCodeUsed)
+            {
+                <p>To był ostatni kod odzyskiwania. Poniżej znajdziesz nowy zestaw. Jeśli nie masz już telefonu, użyj jednego z tych kodów, aby wyłączyć 2FA w ustawieniach i połączyć nowy telefon.</p>
+            }
+            <p>Zapisz kody w bezpiecznym miejscu poza telefonem. Zobaczysz je tylko teraz. Każdy zastępuje kod z aplikacji jeden raz.</p>
+            <div class="fields">
+                <label>Twoje kody
+                    <textarea data-secret class="secret-value" rows="@Codes.Length" spellcheck="false" readonly>@string.Join("\n", Codes)</textarea>
+                </label>
+                <button type="button" class="secondary" data-copy-secret hidden>Kopiuj kody</button>
+                <a class="button" href="/admin/settings">Kody zapisane, wróć do ustawień</a>
+            </div>
+        </section>
+    </main>
+</body>
+</html>
+
+@code {
+    [Parameter] public string[] Codes { get; set; } = [];
+    [Parameter] public bool LastCodeUsed { get; set; }
+}

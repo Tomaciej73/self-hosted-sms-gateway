@@ -137,6 +137,13 @@ public static class GatewaySecurity
 
         Require(options.LeaseSeconds > options.ProviderTimeoutSeconds, nameof(options.LeaseSeconds),
             "ustaw wartość większą od Gateway:ProviderTimeoutSeconds.");
+        Require(options.AdminTwoFactorMinutes is >= 1 and <= 15, nameof(options.AdminTwoFactorMinutes),
+            "ustaw czas potwierdzenia od 1 do 15 minut.");
+        Require(options.AdminRecoveryCodeCount is >= 2 and <= 20, nameof(options.AdminRecoveryCodeCount),
+            "ustaw liczbę kodów od 2 do 20.");
+        Require(!string.IsNullOrWhiteSpace(options.AdminTotpIssuer) && options.AdminTotpIssuer.Length <= 64 &&
+            !options.AdminTotpIssuer.Contains(':') && !options.AdminTotpIssuer.Any(char.IsControl),
+            nameof(options.AdminTotpIssuer), "podaj nazwę do 64 znaków bez dwukropka i znaków sterujących.");
         Require(options.WebhookClockSkewSeconds >= 0, nameof(options.WebhookClockSkewSeconds), "ustaw wartość nieujemną.");
         Require(options.MockSendDelayMilliseconds >= 0 && options.MockSendDelayMilliseconds < options.LeaseSeconds * 1000L,
             nameof(options.MockSendDelayMilliseconds), "ustaw nieujemne opóźnienie krótsze od dzierżawy kolejki.");

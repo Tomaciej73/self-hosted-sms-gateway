@@ -3,5 +3,7 @@
     <ProjectReference Include="../SmsGateway.Infrastructure/SmsGateway.Infrastructure.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="Otp.NET" />
+    <PackageReference Include="QRCoder" />
   </ItemGroup>
 </Project>

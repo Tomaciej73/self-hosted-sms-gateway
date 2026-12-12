@@ -181,6 +181,11 @@ p:last-child { margin-bottom: 0; }
 }
 .entry-card .fields { margin-top: 1.1rem; }
 .secret-value { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+.factor-card { max-width: 35rem; }
+.factor-card .fields, .factor-card details + h2 { margin-top: 1.1rem; }
+.factor-card details button { margin-top: .75rem; }
+.factor-qr { display: block; width: min(100%, 16rem); margin: 1rem auto; border-radius: .65rem; }
+[data-copy-secret][hidden] { display: none; }
 
 .dashboard, .dashboard-grid { display: grid; gap: 1rem; }
 .dashboard .card { margin: 0; }

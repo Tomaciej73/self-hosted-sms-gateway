@@ -1,0 +1,86 @@
+@page "/admin/two-factor"
+@attribute [Authorize(Policy = AdminAuthentication.Policy)]
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> Users
+@inject AdminSecondFactor Factor
+@inject GatewayOptions Options
+
+<PageTitle>Logowanie dwuskładnikowe - SMS Gateway</PageTitle>
+<h1>Logowanie dwuskładnikowe</h1>
+<Notice />
+@if (user is not null)
+{
+    <section class="card factor-card">
+        @if (user.TwoFactorEnabled)
+        {
+            <h2>Ochrona konta jest włączona</h2>
+            <p>Przy każdym logowaniu potrzebujesz hasła i kodu z aplikacji uwierzytelniającej.</p>
+            <p class="notice">Pozostałe kody odzyskiwania <strong>@count</strong></p>
+            <p class="muted">Nowy zestaw zastąpi wszystkie dotychczasowe kody. Zmiana zabezpieczeń zakończy pozostałe sesje panelu.</p>
+            <form method="post" action="/admin/two-factor/regenerate" class="fields">
+                <AntiforgeryToken />
+                <label>Obecne hasło<input type="password" name="password" autocomplete="current-password" required /></label>
+                <label>Nowy kod z aplikacji lub kod odzyskiwania
+                    <input name="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40" required />
+                </label>
+                <button type="submit" class="secondary">Wygeneruj nowe kody odzyskiwania</button>
+                <details>
+                    <summary>Wyłącz logowanie dwuskładnikowe</summary>
+                    <p>Uzupełnij oba pola powyżej. Po wyłączeniu do logowania wystarczy hasło. Zapisane kody przestaną działać.</p>
+                    <button class="danger" type="submit" formaction="/admin/two-factor/disable">Potwierdzam wyłączenie 2FA</button>
+                </details>
+            </form>
+        }
+        else if (secret is null)
+        {
+            <h2>Połącz aplikację z telefonem</h2>
+            <p>Przygotuj Google Authenticator, Microsoft Authenticator lub inną aplikację TOTP. Po potwierdzeniu hasła zobaczysz kod QR i klucz do ręcznego wpisania.</p>
+            <form action="/admin/two-factor/start" method="post" class="fields">
+                <AntiforgeryToken />
+                <label>Obecne hasło<input type="password" name="password" autocomplete="current-password" required /></label>
+                <button type="submit">Pokaż kod QR i klucz</button>
+            </form>
+        }
+        else
+        {
+            <h2>1. Dodaj konto w aplikacji</h2>
+            <p>W aplikacji uwierzytelniającej wybierz dodanie konta i zeskanuj kod QR. Na konfigurację masz @Options.AdminTwoFactorMinutes min.</p>
+            <img class="factor-qr" src="/admin/two-factor/qr" alt="Kod QR do konfiguracji aplikacji uwierzytelniającej" />
+            <details>
+                <summary>Na tym samym telefonie? Wpisz klucz ręcznie</summary>
+                <p>Dodaj konto <strong>@Options.AdminTotpIssuer (@user.UserName)</strong> i wybierz kod zależny od czasu.</p>
+                <label>Klucz konfiguracji<input class="secret-value" data-secret value="@secret" readonly /></label>
+                <button type="button" class="secondary" data-copy-secret hidden>Kopiuj klucz</button>
+            </details>
+            <h2>2. Potwierdź połączenie</h2>
+            <form action="/admin/two-factor/confirm" method="post" class="fields">
+                <AntiforgeryToken />
+                <label>6 cyfr z aplikacji
+                    <input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required />
+                </label>
+                <button type="submit">Włącz logowanie dwuskładnikowe</button>
+            </form>
+            <form action="/admin/two-factor/cancel" method="post" class="fields">
+                <AntiforgeryToken />
+                <button type="submit" class="secondary">Anuluj konfigurację</button>
+            </form>
+        }
+    </section>
+}
+<a href="/admin/settings">Wróć do ustawień</a>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
+    private IdentityUser? user;
+    private string? secret;
+    private int count;
+
+    protected override async Task OnInitializedAsync()
+    {
+        user = await Users.GetUserAsync(HttpContext.User);
+        if (user is { TwoFactorEnabled: true })
+            count = await Factor.CountAsync(user, HttpContext.RequestAborted);
+        else if (user is not null)
+            secret = Factor.PendingSecret(HttpContext, user);
+    }
+}

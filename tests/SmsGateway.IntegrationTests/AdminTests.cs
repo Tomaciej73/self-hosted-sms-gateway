@@ -16,7 +16,7 @@ using SmsGateway.Web.Admin;
 
 namespace SmsGateway.IntegrationTests;
 
-public sealed class AdminTests
+public sealed partial class AdminTests
 {
     [Fact]
     public async Task AdminCanSaveRotateAndTestSmsikWhileClientSendingIsPaused()

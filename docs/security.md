@@ -8,6 +8,14 @@
 - Transport SMSIK dopuszcza HTTPS z domyślną weryfikacją certyfikatu, sprawdza listę hostów i publiczny adres DNS przy łączeniu oraz blokuje przekierowania. Logi aplikacji używają identyfikatora żądania generowanego przez serwer. Nie używaj logowania nagłówków autoryzacji lub treści żądań w proxy, WAF ani narzędziu APM.
 - Pełny numer i treść wiadomości przechowuje pojedynczy wpis w historii dostępny administratorowi. Wyszukiwanie, paginacja, szczegóły i eksport przekazują stan w formularzach POST. Paginacja i eksport używają krótkotrwałego szyfrowanego filtra przypisanego do administratora. Komunikaty po przekierowaniu są przekazywane w chronionym ciasteczku odczytywanym jednokrotnie. [Microsoft Learn o ochronie danych z terminem ważności](https://learn.microsoft.com/en-us/aspnet/core/security/data-protection/consumer-apis/limited-lifetime-payloads?view=aspnetcore-10.0)
 
+## Drugi składnik administratora
+
+[Konfiguracja 2FA](admin.md#logowanie-dwuskładnikowe-2fa) dotyczy tylko panelu. Po aktywacji aplikacja wymaga kodu przy każdym logowaniu. Etap po weryfikacji hasła używa tymczasowego biletu ASP.NET Core Identity przechowywanego w pamięci procesu. Po restarcie niedokończone logowanie trzeba zacząć ponownie. Błędne kody logowania podlegają blokadzie konta i limitowi żądań. Zmiany 2FA unieważniają inne sesje administratora.
+
+Kod QR powstaje lokalnie. Podczas parowania sekret chroni krótkotrwałe ciasteczko HttpOnly powiązane z kontem. Po aktywacji bramka chroni sekret i ostatni wykorzystany przedział czasu przez Data Protection w istniejącej tabeli Identity. Kody odzyskiwania są losowe i zapisywane jako skróty SHA-256. Zabezpiecz i archiwizuj katalog kluczy razem z planem odtwarzania bazy. Po przywróceniu starszej kopii sprawdź stan 2FA i wymień kody odzyskiwania, ponieważ kopia może zawierać poprzedni zestaw.
+
+Domyślne wartości w `Gateway` w konfiguracji aplikacji to `AdminTotpIssuer` (nazwa w aplikacji uwierzytelniającej), `AdminTwoFactorMinutes` (5 minut na potwierdzenie) i `AdminRecoveryCodeCount` (8 kodów). Profil TOTP wykorzystuje 6 cyfr, krok 30 sekund i tolerancję jednego kroku w obu kierunkach.
+
 ## Retencja
 
 Worker usuwa numery i treści z wiadomości, którymi kolejka już się nie zajmuje, po upływie ustawionego czasu. Usuwa stare metadane po niezależnym okresie przechowywania i po zamknięciu okna rozliczania rezerwacji. Przed tym terminem odciski HMAC pozwalają sprawdzić ponowione żądanie i limit odbiorcy bez treści lub numeru. Po usunięciu metadanych wygasa także deduplikacja powiązana z identyfikatorem, dlatego klient powinien używać unikalnych kluczy dla nowych wiadomości.

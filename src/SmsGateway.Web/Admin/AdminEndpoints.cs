@@ -25,10 +25,12 @@ public static class AdminEndpoints
         app.MapPost("/admin/logout", async (HttpContext context, IAntiforgery csrf, SignInManager<IdentityUser> signIn) =>
         {
             await csrf.ValidateRequestAsync(context);
+            AdminSecondFactor.EndSetup(context);
             await signIn.SignOutAsync();
             return Results.Redirect("/admin/login");
         }).RequireAuthorization(AdminAuthentication.Policy).ExcludeFromDescription();
         var group = app.MapGroup("/admin").RequireAuthorization(AdminAuthentication.Policy).ExcludeFromDescription();
+        AdminTwoFactorEndpoints.Map(app, group);
         group.MapPost("/action/{action}", HandleActionAsync);
         group.MapPost("/messages/export", ExportAsync);
     }
@@ -38,15 +40,22 @@ public static class AdminEndpoints
         CancellationToken ct)
     {
         await csrf.ValidateRequestAsync(context);
+        if (signIn.IsSignedIn(context.User))
+            return Results.Redirect("/admin");
         var form = await context.Request.ReadFormAsync(ct);
         var name = form.Text("username");
         var password = form.Text("password");
         var user = name.Length is > 0 and <= 256 ? await users.FindByNameAsync(name) : null;
-        if (user is not null && await users.IsInRoleAsync(user, AdminAuthentication.Role) &&
-            (await signIn.PasswordSignInAsync(user, password, isPersistent: false, lockoutOnFailure: true)).Succeeded)
+        if (user is not null && await users.IsInRoleAsync(user, AdminAuthentication.Role))
         {
-            await audit.RecordAsync("administrator_signed_in", user.Id, "session", "", ct);
-            return Results.Redirect("/admin");
+            var result = await signIn.PasswordSignInAsync(user, password, isPersistent: false, lockoutOnFailure: true);
+            if (result.RequiresTwoFactor)
+                return Results.Redirect("/admin/verify");
+            if (result.Succeeded)
+            {
+                await audit.RecordAsync("administrator_signed_in", user.Id, "session", "", ct);
+                return Results.Redirect("/admin");
+            }
         }
         await audit.RecordAsync("administrator_sign_in_failed", user?.Id, "session", "", ct);
         return notices.Redirect(context, "/admin/login", "Nie udało się zalogować. Sprawdź dane lub spróbuj później.");
