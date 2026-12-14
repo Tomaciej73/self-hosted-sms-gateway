@@ -185,6 +185,7 @@ p:last-child { margin-bottom: 0; }
 .factor-card .fields, .factor-card details + h2 { margin-top: 1.1rem; }
 .factor-card details button { margin-top: .75rem; }
 .factor-qr { display: block; width: min(100%, 16rem); margin: 1rem auto; border-radius: .65rem; }
+[data-factor-timer] { font-variant-numeric: tabular-nums; }
 [data-copy-secret][hidden] { display: none; }
 
 .dashboard, .dashboard-grid { display: grid; gap: 1rem; }

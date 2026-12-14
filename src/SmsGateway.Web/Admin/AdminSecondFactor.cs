@@ -19,6 +19,7 @@ internal sealed class AdminSecondFactor(
     private const string Authenticator = "authenticator";
     private const string Recovery = "recovery-";
     private const string SetupCookie = "SmsGateway.TotpSetup";
+    internal sealed record Enrollment(string Secret, DateTimeOffset ExpiresAt);
     private sealed record Credential(string Secret, long LastStep);
 
     // Keep Identity's password-only branch closed even if the key store is unavailable.
@@ -50,13 +51,14 @@ internal sealed class AdminSecondFactor(
         context.Response.Cookies.Append(SetupCookie, Setup(user).Protect(secret, lifetime), cookie);
     }
 
-    public string? PendingSecret(HttpContext context, IdentityUser user)
+    public Enrollment? PendingSetup(HttpContext context, IdentityUser user)
     {
         if (user.TwoFactorEnabled || !context.Request.Cookies.TryGetValue(SetupCookie, out var value))
             return null;
         try
         {
-            return Setup(user).Unprotect(value);
+            var secret = Setup(user).Unprotect(value, out var expiresAt);
+            return new Enrollment(secret, expiresAt);
         }
         catch (CryptographicException)
         {

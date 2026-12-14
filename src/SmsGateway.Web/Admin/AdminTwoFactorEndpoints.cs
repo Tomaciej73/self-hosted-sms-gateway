@@ -26,9 +26,9 @@ internal static class AdminTwoFactorEndpoints
         factors.MapGet("/qr", async (HttpContext context, UserManager<IdentityUser> users, AdminSecondFactor factor) =>
         {
             var user = await users.GetUserAsync(context.User);
-            if (user is null || factor.PendingSecret(context, user) is not { } secret)
+            if (user is null || factor.PendingSetup(context, user) is not { } setup)
                 return Results.NotFound();
-            return Results.File(factor.QrCode(user, secret), "image/png");
+            return Results.File(factor.QrCode(user, setup.Secret), "image/png");
         });
         factors.MapPost("/{operation}", ManageAsync).RequireRateLimiting("admin-login");
     }
@@ -114,10 +114,10 @@ internal static class AdminTwoFactorEndpoints
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (operation == "confirm")
         {
-            var secret = factor.PendingSecret(context, user);
-            if (secret is null)
+            var setup = factor.PendingSetup(context, user);
+            if (setup is null)
                 return notices.Redirect(context, Settings, "Konfiguracja wygasła. Zacznij ponownie od podania hasła.");
-            if (!factor.ConfirmSetup(user, secret, code))
+            if (!factor.ConfirmSetup(user, setup.Secret, code))
                 return notices.Redirect(context, Settings, "Sprawdź kod z aplikacji i spróbuj ponownie.");
         }
         else if (!await factor.ConsumeAsync(user, code, ct))

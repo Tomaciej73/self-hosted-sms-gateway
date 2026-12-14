@@ -20,6 +20,8 @@ Po aktualizacji istniejące konto zachowuje dotychczasowe logowanie. Drugi skła
 4. Wpisz sześć cyfr z aplikacji i kliknij **Włącz logowanie dwuskładnikowe**. Dopiero poprawny kod aktywuje ochronę. Pozostałe sesje administratora wygasną.
 5. Zapisz kody odzyskiwania poza telefonem, np. w menedżerze haseł. Pełny zestaw jest wyświetlany tylko raz. Domyślnie otrzymasz osiem kodów.
 
+Licznik na ekranie parowania pokazuje pozostały czas. Po wygaśnięciu ekran wraca do pola hasła. Potwierdź hasło, aby wygenerować nowy QR, i użyj nowego wpisu w aplikacji uwierzytelniającej.
+
 Przy kolejnych logowaniach wpisz nazwę użytkownika i hasło, a następnie kod z aplikacji. Każdy kod można wykorzystać tylko raz, także kod wpisany przy aktywacji. Jeśli kod się nie zmienił, poczekaj na następny. Sprawdź synchronizację czasu na telefonie i serwerze, jeśli kolejne kody są odrzucane.
 
 **Po utracie telefonu** wpisz kod odzyskiwania zamiast kodu z aplikacji. W **Ustawieniach → Zarządzaj 2FA** podaj hasło i inny, niewykorzystany kod, aby wyłączyć 2FA i od razu sparować nowy telefon. Po zalogowaniu ostatnim kodem bramka wyświetli nowy zestaw. Wymiana zestawu unieważnia wszystkie poprzednie kody. Jeśli utracisz telefon i wszystkie kody, samym hasłem nie odzyskasz dostępu.
