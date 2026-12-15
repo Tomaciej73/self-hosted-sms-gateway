@@ -62,11 +62,11 @@
         </details>
     }
 </section>
-<section class="card">
+<section class="card email-apps">
     <h2>Aplikacje e-mail</h2>
     @if (transports.Length > 0)
     {
-        <details>
+        <details class="email-app-add" open="@(applications.Length == 0)">
             <summary>Dodaj aplikację e-mail</summary>
             <EmailApplicationForm Transports="transports" DefaultLimit="settings.DailyRecipientLimit" />
         </details>
@@ -75,39 +75,81 @@
     {
         <p class="muted">Dodaj dostawcę SMTP, aby przypisać go aplikacji.</p>
     }
-    @foreach (var app in applications)
+    @if (applications.Length > 0)
     {
-        <details>
-            <summary>@app.Login · @(app.Enabled ? "Aktywna" : "Wyłączona") · @(app.KeyHash is null ? "Brak klucza" : "Klucz skonfigurowany")</summary>
-            <p class="muted">Odbiorcy dzisiaj @counts.GetValueOrDefault(app.Id) / @Math.Min(app.DailyRecipientLimit, settings.DailyRecipientLimit)</p>
-            <EmailApplicationForm Application="app" Transports="transports" DefaultLimit="settings.DailyRecipientLimit" />
-            <h3>Klucz SMTP</h3>
-            <form class="form-grid" action="/admin/email/key" method="post">
-                <AntiforgeryToken />
-                <input type="hidden" name="id" value="@app.Id" />
-                <label class="check"><input type="checkbox" name="confirm" required /> Wygeneruj klucz i unieważnij poprzedni</label>
-                <button type="submit">Generuj klucz SMTP</button>
-            </form>
-            @if (app.KeyHash is not null)
+        <div class="email-app-list">
+            @foreach (var app in applications)
             {
-                <form action="/admin/email/revoke" method="post">
-                    <AntiforgeryToken />
-                    <input type="hidden" name="id" value="@app.Id" />
-                    <button class="danger" type="submit">Unieważnij klucz SMTP</button>
-                </form>
+                var hasKey = app.KeyHash is not null;
+                var revokeFormId = $"email-revoke-{app.Id:N}";
+                <details class="email-app" open="@(applications.Length == 1)">
+                    <summary>
+                        <span class="email-app-summary">
+                            <span class="email-app-identity">
+                                <strong>@app.Login</strong>
+                                <span class="pill @(app.Enabled ? "tone-success" : null)">@(app.Enabled ? "Aktywna" : "Wyłączona")</span>
+                            </span>
+                            <span class="email-app-usage">
+                                Odbiorcy dziś (UTC) <strong>@counts.GetValueOrDefault(app.Id) / @Math.Min(app.DailyRecipientLimit, settings.DailyRecipientLimit)</strong>
+                            </span>
+                        </span>
+                    </summary>
+                    <div class="email-app-content">
+                        <div>
+                            <h3>Ustawienia aplikacji</h3>
+                            <EmailApplicationForm Application="app" Transports="transports" DefaultLimit="settings.DailyRecipientLimit" />
+                        </div>
+                        <div class="email-app-tools">
+                            @if (hasKey)
+                            {
+                                <form id="@revokeFormId" action="/admin/email/revoke" method="post" hidden>
+                                    <AntiforgeryToken />
+                                    <input type="hidden" name="id" value="@app.Id" />
+                                </form>
+                            }
+                            <form class="email-app-tool" action="/admin/email/key" method="post">
+                                <div class="email-app-tool-heading">
+                                    <h3>Klucz SMTP</h3>
+                                    <span class="pill @(hasKey ? "tone-success" : null)">@(hasKey ? "Skonfigurowany" : "Brak klucza")</span>
+                                </div>
+                                <AntiforgeryToken />
+                                <input type="hidden" name="id" value="@app.Id" />
+                                @if (hasKey)
+                                {
+                                    <p class="muted">Po wymianie wpisz nowe hasło SMTP w ustawieniach aplikacji.</p>
+                                }
+                                <div class="fields email-app-key-actions">
+                                    <label class="check">
+                                        <input type="checkbox" name="confirm" required />
+                                        @(hasKey ? "Potwierdzam zastąpienie obecnego klucza" : "Potwierdzam utworzenie klucza")
+                                    </label>
+                                    <div class="actions">
+                                        <button class="@(hasKey ? "secondary" : null)" type="submit">@(hasKey ? "Wymień klucz" : "Generuj klucz SMTP")</button>
+                                        @if (hasKey)
+                                        {
+                                            <button class="danger" type="submit" form="@revokeFormId">Unieważnij klucz</button>
+                                        }
+                                    </div>
+                                </div>
+                            </form>
+                            @if (settings.Enabled && app.Enabled && app.Transport.Enabled)
+                            {
+                                <form class="email-app-tool" action="/admin/email/test" method="post">
+                                    <h3>Test wysyłki</h3>
+                                    <AntiforgeryToken />
+                                    <input type="hidden" name="id" value="@app.Id" />
+                                    <label>Adres odbiorcy
+                                        <input type="email" name="recipient" autocomplete="email" maxlength="254" required />
+                                    </label>
+                                    <label class="check"><input type="checkbox" name="confirm" required /> Potwierdzam wysłanie testu</label>
+                                    <div class="actions"><button class="secondary" type="submit">Wyślij testowy e-mail</button></div>
+                                </form>
+                            }
+                        </div>
+                    </div>
+                </details>
             }
-            @if (settings.Enabled && app.Enabled && app.Transport.Enabled)
-            {
-                <h3>Test wysyłki</h3>
-                <form class="form-grid" action="/admin/email/test" method="post">
-                    <AntiforgeryToken />
-                    <input type="hidden" name="id" value="@app.Id" />
-                    <label>Adres odbiorcy<input type="email" name="recipient" maxlength="254" required /></label>
-                    <label class="check"><input type="checkbox" name="confirm" required /> Potwierdzam wysłanie testu</label>
-                    <button class="secondary" type="submit">Wyślij testowy e-mail</button>
-                </form>
-            }
-        </details>
+        </div>
     }
 </section>
 <section class="card">

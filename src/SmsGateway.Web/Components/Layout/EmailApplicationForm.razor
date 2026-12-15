@@ -1,11 +1,17 @@
-<form class="form-grid" action="/admin/email/application" method="post">
+<form class="fields email-app-form" action="/admin/email/application" method="post">
     <AntiforgeryToken />
     @if (Application is not null)
     {
         <input type="hidden" name="id" value="@Application.Id" />
     }
-    <label>Login dla aplikacji<input name="login" value="@Application?.Login" maxlength="64" placeholder="koleowatch" required /></label>
-    <label>Dozwolony nadawca<input type="email" name="sender" value="@Application?.Sender" placeholder="powiadomienia@twojadomena.pl" maxlength="254" required /></label>
+    <label>Login dla aplikacji
+        <input name="login" value="@Application?.Login" maxlength="64" placeholder="koleowatch"
+               autocapitalize="none" spellcheck="false" required />
+    </label>
+    <label class="email-app-sender">Dozwolony nadawca
+        <input type="email" name="sender" value="@Application?.Sender" maxlength="254"
+               placeholder="powiadomienia@twojadomena.pl" required />
+    </label>
     <label>Dostawca SMTP
         <select name="transportId" required>
             @foreach (var transport in Transports)
@@ -14,9 +20,14 @@
             }
         </select>
     </label>
-    <label>Odbiorcy dziennie (UTC)<input type="number" name="limit" min="1" max="@EmailSettings.MaxDailyRecipientLimit" value="@(Application?.DailyRecipientLimit ?? DefaultLimit)" required /></label>
-    <label class="check"><input type="checkbox" name="enabled" checked="@(Application?.Enabled ?? true)" /> Aplikacja aktywna</label>
-    <button type="submit">@(Application is null ? "Dodaj aplikację e-mail" : "Zapisz aplikację")</button>
+    <label>Odbiorcy dziennie (UTC)
+        <input type="number" name="limit" min="1" max="@EmailSettings.MaxDailyRecipientLimit"
+               value="@(Application?.DailyRecipientLimit ?? DefaultLimit)" required />
+    </label>
+    <div class="actions span email-app-save">
+        <label class="check"><input type="checkbox" name="enabled" checked="@(Application?.Enabled ?? true)" /> Aplikacja aktywna</label>
+        <button type="submit">@(Application is null ? "Dodaj aplikację e-mail" : "Zapisz aplikację")</button>
+    </div>
 </form>
 
 @code {
