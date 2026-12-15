@@ -55,12 +55,8 @@ public sealed class GatewayOptions
 
 public sealed class MailOptions
 {
-    public bool Enabled { get; set; }
     public string BindAddress { get; set; } = "";
     public int Port { get; set; }
-    public string Hostname { get; set; } = "";
-    public string CertificatePath { get; set; } = "";
-    public string? CertificatePassword { get; set; }
     public int MaxMessageBytes { get; set; }
     public int MaxRecipients { get; set; }
     public int MaxQueuedMessages { get; set; }
@@ -70,7 +66,7 @@ public sealed class MailOptions
     public int MessageTtlSeconds { get; set; }
     public int RetryDelaySeconds { get; set; }
     public int MaxAttempts { get; set; }
-    public int DailyRecipientLimit { get; set; }
+    public int DefaultDailyRecipientLimit { get; set; }
 }
 
 public sealed class SmsikOptions

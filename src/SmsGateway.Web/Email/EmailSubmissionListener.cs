@@ -9,7 +9,6 @@ using SmtpServer.Net;
 
 namespace SmsGateway.Web.Email;
 
-// Use the entire PKCS#12 chain for STARTTLS, including intermediate certificates.
 internal sealed class EmailSubmissionListener(SslStreamCertificateContext certificate, int connections) : IEndpointListenerFactory
 {
     public IEndpointListener CreateListener(IEndpointDefinition endpointDefinition)

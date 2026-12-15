@@ -1,7 +1,23 @@
 namespace SmsGateway.Domain;
 
+public sealed class EmailSettings
+{
+    public const int MaxDailyRecipientLimit = 100_000;
+
+    public int Id { get; set; } = 1;
+    public bool Enabled { get; set; }
+    public string Hostname { get; set; } = "";
+    public int DailyRecipientLimit { get; set; }
+    public Guid ListenerRevision { get; set; }
+    public string? PublicAuthority { get; set; }
+    public byte[]? ProtectedAuthority { get; set; }
+    public DateTime? AuthorityExpiresAt { get; set; }
+}
+
 public sealed class EmailTransport
 {
+    public const int MaxAuthorityLength = 8192;
+
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
     public string Host { get; set; } = "";
@@ -9,6 +25,7 @@ public sealed class EmailTransport
     public bool ImplicitTls { get; set; }
     public string? Username { get; set; }
     public string? ProtectedPassword { get; set; }
+    public string? TrustedAuthority { get; set; }
     public bool Enabled { get; set; }
 }
 

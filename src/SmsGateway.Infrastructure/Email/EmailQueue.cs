@@ -35,8 +35,6 @@ public sealed class EmailQueue(GatewayDbContext db, GatewayOptions options, Time
     private async Task<Guid> EnqueueAsync(Guid applicationId, string? keyHash, string sender, string[] recipients, byte[] mime,
         string? actor, CancellationToken ct)
     {
-        if (!options.Mail.Enabled)
-            throw new GatewayException(GatewayError.Unavailable, "email_disabled", "Wysyłka e-mail jest wyłączona.");
         if (mime.Length == 0 || mime.Length > options.Mail.MaxMessageBytes)
             throw SubmissionRules.Invalid("email_size", "Wiadomość przekracza dozwolony rozmiar.");
         if (!EmailAdministration.IsAddress(sender) || recipients.Length == 0 || recipients.Length > options.Mail.MaxRecipients ||
@@ -58,6 +56,11 @@ public sealed class EmailQueue(GatewayDbContext db, GatewayOptions options, Time
         }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var dailyLimit = await db.EmailSettings.Where(row => row.Enabled)
+            .Select(row => (int?)row.DailyRecipientLimit).SingleOrDefaultAsync(ct);
+        if (dailyLimit is null)
+            throw new GatewayException(GatewayError.Unavailable, "email_disabled", "Poczta SMTP jest wyłączona.");
+
         var app = await db.EmailApplications.AsNoTracking().Include(row => row.Transport)
             .SingleOrDefaultAsync(row => row.Id == applicationId && row.Enabled, ct);
         if (app is null || keyHash is not null && app.KeyHash != keyHash)
@@ -72,7 +75,7 @@ public sealed class EmailQueue(GatewayDbContext db, GatewayOptions options, Time
         var applicationUsed = await today.Where(row => row.ApplicationId == app.Id).SumAsync(row => (long)row.RecipientCount, ct);
         var totalUsed = await today.SumAsync(row => (long)row.RecipientCount, ct);
         if (applicationUsed + recipients.Length > app.DailyRecipientLimit ||
-            totalUsed + recipients.Length > options.Mail.DailyRecipientLimit)
+            totalUsed + recipients.Length > dailyLimit.Value)
             throw new GatewayException(GatewayError.Limit, "email_daily_limit", "Osiągnięto dzienny limit odbiorców SMTP.");
         if (await db.EmailMessages.CountAsync(row => row.ProtectedPayload != null, ct) >= options.Mail.MaxQueuedMessages)
             throw new GatewayException(GatewayError.Limit, "email_queue_full", "Kolejka e-mail jest pełna.");

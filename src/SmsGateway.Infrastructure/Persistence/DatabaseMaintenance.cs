@@ -91,6 +91,10 @@ public sealed class DatabaseMaintenance(StoragePaths paths, TimeProvider clock)
                     .SetProperty(row => row.ResultCode, "restored_snapshot")
                     .SetProperty(row => row.LeaseUntil, (DateTime?)null), ct);
         }
+        if (await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM sqlite_schema WHERE name = 'EmailSettings' AND type = 'table'")
+            .SingleAsync(ct) == 1)
+            await db.EmailSettings.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Enabled, false), ct);
+
         QueueTransitions.Audit(db, "operator", "maintenance", "snapshot_restored", "settings", "global", now);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

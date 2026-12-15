@@ -1,5 +1,7 @@
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.AspNetCore.DataProtection;
@@ -66,6 +68,12 @@ public sealed class EmailTransportClient(GatewayOptions options, EmailProtection
 
     private async Task ConnectAsync(SmtpClient client, EmailTransport route, CancellationToken ct)
     {
+        if (route.TrustedAuthority is { } authority)
+        {
+            client.CheckCertificateRevocation = false;
+            client.ServerCertificateValidationCallback = (_, peer, chain, errors) =>
+                ValidatePrivateAuthority(authority, peer, chain, errors);
+        }
         await client.ConnectAsync(route.Host, route.Port,
             route.ImplicitTls ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls, ct);
         if (route.Username is { } username)
@@ -74,6 +82,24 @@ public sealed class EmailTransportClient(GatewayOptions options, EmailProtection
                 throw new CryptographicException("Missing SMTP credentials."));
             await client.AuthenticateAsync(username, password, ct);
         }
+    }
+
+    private static bool ValidatePrivateAuthority(string authority, X509Certificate? peer, X509Chain? presentedChain, SslPolicyErrors errors)
+    {
+        if (peer is not X509Certificate2 leaf || (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) != SslPolicyErrors.None)
+            return false;
+
+        using var root = X509Certificate2.CreateFromPem(authority);
+        using var chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(root);
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.ChainPolicy.DisableCertificateDownloads = true;
+        chain.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
+        if (presentedChain is not null)
+            foreach (var element in presentedChain.ChainElements.Cast<X509ChainElement>().Skip(1))
+                chain.ChainPolicy.ExtraStore.Add(element.Certificate);
+        return chain.Build(leaf);
     }
 
     private CancellationTokenSource Deadline(CancellationToken ct)

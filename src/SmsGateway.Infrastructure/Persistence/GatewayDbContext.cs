@@ -19,6 +19,7 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
     public DbSet<UsagePolicy> UsagePolicies => Set<UsagePolicy>();
     public DbSet<GatewaySettings> GatewaySettings => Set<GatewaySettings>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<EmailSettings> EmailSettings => Set<EmailSettings>();
     public DbSet<EmailTransport> EmailTransports => Set<EmailTransport>();
     public DbSet<EmailApplication> EmailApplications => Set<EmailApplication>();
     public DbSet<EmailMessage> EmailMessages => Set<EmailMessage>();
@@ -32,6 +33,7 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
     {
         base.OnModelCreating(builder);
 
+        builder.Entity<EmailSettings>().Property(row => row.Hostname).HasMaxLength(253);
         builder.Entity<ClientApplication>(entity =>
         {
             entity.Property(x => x.Name).HasMaxLength(100).UseCollation("NOCASE");

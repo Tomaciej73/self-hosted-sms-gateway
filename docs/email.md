@@ -1,36 +1,10 @@
 # Bramka e-mail (SMTP)
 
-W panelu **Poczta SMTP** dodajesz dostawcę wychodzącego i aplikację. Aplikacja przekazuje pocztę do Twojej bramki przez SMTP z STARTTLS. Bramka kolejkuje wiadomości w SQLite i wysyła je przez wybranego dostawcę. Możesz skonfigurować usługę zewnętrzną, np. Brevo, lub własny serwer SMTP, np. Postfix albo Stalwart.
+KoleoWatch łączy się z bramką przez SMTP z STARTTLS. Bramka kolejkuje wiadomości w SQLite i przekazuje je do dostawcy skonfigurowanego w panelu. Dostawcą może być usługa zewnętrzna, np. Brevo, lub własny serwer SMTP, np. Postfix albo Stalwart.
 
-## Włączenie SMTP na VM
+## Aktualizacja
 
-Najpierw wykonaj zwykłą aktualizację. Zakładka w panelu jest dostępna po migracji bazy. Nasłuch SMTP pozostaje domyślnie wyłączony.
-
-Przygotuj ważny certyfikat PKCS#12 (plik PFX/P12) z kluczem prywatnym dla nazwy, której aplikacje użyją w `SMTP_HOST`. Jeśli używasz Certbota, możesz wyeksportować swój certyfikat, klucz i łańcuch do tego formatu. Plik przechowuj poza checkoutem z prawem odczytu dla użytkownika procesu kontenera. Zabezpiecz także hasło do pliku. Po odnowieniu certyfikatu zaktualizuj plik i odtwórz kontener.
-
-Ustaw zmienne `FULLCHAIN`, `PRIVATE_KEY` i `SMTP_GATEWAY_CERT_HOST_FILE` na ścieżki do plików na swoim hoście. OpenSSL zapyta o hasło do eksportowanego pliku.
-
-```bash
-umask 077
-openssl pkcs12 -export -in "$FULLCHAIN" -inkey "$PRIVATE_KEY" -out "$SMTP_GATEWAY_CERT_HOST_FILE"
-```
-
-W lokalnym `.env` ustaw wartości z sekcji SMTP z `.env.example`.
-
-| Zmienna | Co podać |
-| --- | --- |
-| `COMPOSE_FILE` | `compose.yaml:compose.smtp.yaml` na Linuksie. Jeśli korzystasz też z nakładki sekretów, zachowaj ją na liście. |
-| `SMTP_GATEWAY_HOSTNAME` | Nazwa DNS zgodna z certyfikatem SMTP. |
-| `SMTP_GATEWAY_CERT_HOST_FILE` | Ścieżka do pliku PFX/P12 na VM. |
-| `SMTP_GATEWAY_CERT_PATH` | Wybrana bezwzględna ścieżka tego pliku w kontenerze. Compose zamontuje go tylko do odczytu. |
-| `SMTP_GATEWAY_CERT_PASSWORD` | Hasło PFX/P12, jeżeli plik jest nim chroniony. |
-| `SMTP_GATEWAY_BIND` | Domyślnie `127.0.0.1`. Jeśli aplikacja działa poza hostem, wybierz adres interfejsu dostępnego dla niej i ogranicz dostęp w firewallu. |
-| `SMTP_GATEWAY_HOST_PORT` | Port widoczny dla klientów poza siecią Docker. Domyślnie `587`. |
-| `SMTP_GATEWAY_DAILY_RECIPIENT_LIMIT` | Wspólny limit odbiorców na dobę UTC. Domyślnie 300. Dopasuj go do limitu dostawcy. |
-
-Jeżeli KoleoWatch działa w innej sieci Docker lub na innej VM, sprawdź, czy z jej wnętrza można połączyć się z adresem i portem z `SMTP_HOST` i `SMTP_PORT`. Wspólna sieć Docker może używać portu kontenera z `SMTP_GATEWAY_PORT`. Nazwa używana przez aplikację nadal musi pasować do certyfikatu. SMTP to osobny port TCP. Konfiguracja HTTPS dla panelu w Nginx może pozostać taka sama.
-
-Przy włączonych automatycznych migracjach aktualizujesz usługę standardowym poleceniem.
+Przy włączonych automatycznych migracjach wykonaj standardową aktualizację.
 
 ```bash
 git pull --ff-only && docker compose up -d --build --force-recreate --remove-orphans
@@ -38,28 +12,31 @@ git pull --ff-only && docker compose up -d --build --force-recreate --remove-orp
 
 Jeśli wyłączyłeś automatyczne migracje, zastosuj `--migrate-only` zgodnie z [procedurą wdrożenia](deployment.md#aktualizacja).
 
-## Podłączenie aplikacji
+Compose udostępnia port TCP `2587`. Sam nasłuch SMTP uruchomisz w panelu. Aplikacja musi mieć dostęp sieciowy do adresu bramki i tego portu. Panel administracyjny nadal korzysta z osobnego połączenia HTTPS.
 
-1. W **Poczta SMTP → Dodaj dostawcę SMTP** podaj host, port i tryb TLS dostawcy. Wpisz jego login i hasło lub klucz SMTP. Dla własnego serwera wymagany jest prawidłowy certyfikat zaufany przez system kontenera. Przy prywatnym CA udostępnij kontenerowi także listy unieważnień certyfikatów. **Sprawdź połączenie** wykonuje próbę połączenia i uwierzytelnienia bez wysyłania maila.
-2. W **Dodaj aplikację e-mail** ustaw login, np. `koleowatch`, dozwolony pełny adres nadawcy, dostawcę i limit odbiorców. Zweryfikuj domenę nadawcy u wybranego dostawcy, jeżeli tego wymaga.
-3. Wygeneruj klucz SMTP i zapisz go. Kolejne wygenerowanie klucza zastępuje poprzedni. Przycisk **Unieważnij klucz SMTP** blokuje nowe zgłoszenia z tym kluczem, również w już otwartym połączeniu.
-4. Wybierz **Wyślij testowy e-mail** z adresem własnej skrzynki. Stan **Przyjęte przez SMTP** oznacza, że dostawca zaakceptował wiadomość. Dostarczenie sprawdzisz u dostawcy lub w skrzynce odbiorczej.
+Jeśli wcześniej korzystałeś z `compose.smtp.yaml`, przy pierwszej aktualizacji włącz pocztę i ustaw host w panelu. W kliencie ustaw port `2587` i zaufaj nowemu certyfikatowi z panelu. Dostawcy, aplikacje, klucze i historia zostają w bazie.
 
-Do lokalnej konfiguracji KoleoWatch wpisz poniższe wartości. Zastąp znaczniki w nawiasach własnymi danymi.
+## Konfiguracja w panelu
 
-```dotenv
-MAIL_ENABLED=true
-MAIL_MAILER=smtp
-MAIL_FROM_ADDRESS=<nadawca-przypisany-aplikacji>
-SMTP_HOST=<nazwa-hosta-bramki-z-certyfikatu>
-SMTP_PORT=<port-widoczny-dla-KoleoWatch>
-SMTP_USERNAME=koleowatch
-SMTP_PASSWORD=<klucz-wygenerowany-w-panelu>
-SMTP_SECURE=false
-SMTP_REQUIRE_TLS=true
-SMTP_REJECT_UNAUTHORIZED=true
+1. W **Poczta SMTP → Połączenie aplikacji z bramką** wybierz host dostępny dla KoleoWatch. Możesz użyć domeny albo adresu IP VM. Zostaw domyślny limit odbiorców lub dopasuj go do dostawcy. Zaznacz **Włącz pocztę SMTP** i zapisz. Bramka wygeneruje certyfikat zaufania oraz certyfikat dla podanego hosta. **Odśwież stan** pokazuje, czy nasłuch ruszył.
+2. W **Dodaj dostawcę SMTP** podaj host, port i tryb szyfrowania dostawcy. Wpisz jego login i hasło lub klucz SMTP. Dla własnego serwera z prywatnym CA wklej publiczny certyfikat tego CA. Przy tej opcji bramka sprawdza nazwę hosta, ważność certyfikatu i łańcuch zaufania względem wklejonego CA. **Sprawdź połączenie** wykonuje próbę połączenia i uwierzytelnienia bez wysyłania maila.
+3. W **Dodaj aplikację e-mail** ustaw login, np. `koleowatch`, pełny adres nadawcy, dostawcę i limit odbiorców. Zweryfikuj nadawcę u dostawcy, jeśli tego wymaga. Wygeneruj klucz SMTP. Panel pokaże blok do skopiowania do konfiguracji aplikacji. Ponowne wygenerowanie zastępuje poprzedni klucz.
+4. Wybierz **Wyślij testowy e-mail** i podaj adres własnej skrzynki. Stan **Przyjęte przez SMTP** oznacza, że dostawca zaakceptował wiadomość. Dostarczenie sprawdzisz u dostawcy lub w skrzynce odbiorczej.
+
+## Konfiguracja KoleoWatch
+
+1. Skopiuj blok z ekranu **Klucz SMTP** do pliku `.env` KoleoWatch.
+2. Pobierz `smtp-gateway-ca.pem` z panelu i umieść go w miejscu, które odczyta KoleoWatch. Ustaw `SMTP_CA_FILE` na tę ścieżkę. Użyj tego samego hosta co w panelu oraz ustawień `SMTP_REQUIRE_TLS=true` i `SMTP_REJECT_UNAUTHORIZED=true` z wygenerowanego bloku.
+3. Uruchom ponownie KoleoWatch, żeby wczytał konfigurację.
+
+W Docker Compose KoleoWatch możesz wgrać plik do wspólnego wolumenu `koleo_data`. Ustaw `KOLEO_DATA_PATH` na wartość `CONTAINER_DATA_DIR` z konfiguracji Compose KoleoWatch. W katalogu KoleoWatch wykonaj poniższe polecenie i ustaw `SMTP_CA_FILE` w aplikacji na pełną ścieżkę pliku w kontenerze.
+
+```bash
+docker compose cp smtp-gateway-ca.pem "web:${KOLEO_DATA_PATH:?Podaj katalog danych w kontenerze}/smtp-gateway-ca.pem"
 ```
 
-Po zmianie dostawcy SMTP edytujesz jego wpis lub przypisanie w panelu. Nowe zlecenia użyją dostawcy przypisanego aplikacji w chwili przyjęcia. Zlecenia już zapisane zachowują przypisanie. Każdy odbiorca wiadomości liczy się do limitu. Bramka ponawia wysyłkę po potwierdzonych błędach przejściowych, a niepewny wynik po rozpoczęciu wysyłki trafia do historii bez automatycznego ponowienia.
+Bramka automatycznie odnawia certyfikat serwera przy użyciu zapisanego CA. Opcja **Utwórz nowy certyfikat zaufania** zmienia CA. Po jej użyciu pobierz nowy plik PEM do podłączonych aplikacji.
 
-Hasła dostawców i treść kolejki są chronione kluczami Data Protection. Klucz aplikacji jest zapisywany jako skrót. Po zakończeniu przetwarzania bramka usuwa treść i listę odbiorców z kolejki. Przywracanie kopii oznacza oczekujące wiadomości jako niepewne, żeby uniknąć ponownej wysyłki. Zabezpiecz kopie wolumenu danych i kluczy.
+Po zmianie dostawcy nowe zlecenia użyją aktualnego przypisania. Zlecenia już zapisane zachowują dostawcę. Każdy odbiorca wiadomości liczy się do limitu UTC. Bramka ponawia wysyłkę po potwierdzonych błędach przejściowych. Niepewny wynik po rozpoczęciu wysyłki trafia do historii bez automatycznego ponowienia.
+
+Hasła dostawców, prywatny klucz CA i treść kolejki są chronione kluczami Data Protection. Klucz aplikacji jest zapisywany jako skrót. Po zakończeniu przetwarzania bramka usuwa treść i listę odbiorców z kolejki. Przywracanie kopii wyłącza pocztę SMTP i oznacza oczekujące wiadomości jako niepewne, żeby uniknąć ponownej wysyłki. Zabezpiecz kopie wolumenu danych i kluczy.

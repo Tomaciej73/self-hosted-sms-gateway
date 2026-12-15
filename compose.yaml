@@ -12,6 +12,8 @@ services:
         BACKUP_DIRECTORY: ${SMS_GATEWAY_BACKUPS_DIR}
     ports:
       - "${SMS_GATEWAY_BIND}:${SMS_GATEWAY_HOST_PORT}:${SMS_GATEWAY_PORT}"
+      # The SMTP listener is enabled in the admin panel.
+      - "2587:2587"
     environment:
       ASPNETCORE_ENVIRONMENT: ${SMS_GATEWAY_ENVIRONMENT}
       ASPNETCORE_HTTP_PORTS: ${SMS_GATEWAY_PORT}

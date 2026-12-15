@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.HttpResults;
 using SmsGateway.Application.Queue;
@@ -13,12 +14,25 @@ namespace SmsGateway.Web.Email;
 internal static class EmailAdminEndpoints
 {
     private const string Page = "/admin/email";
+    public const string AuthorityFileName = "smtp-gateway-ca.pem";
 
-    public static void MapEmailAdministration(this RouteGroupBuilder admin) =>
+    public static void MapEmailAdministration(this RouteGroupBuilder admin)
+    {
         admin.MapPost("/email/{action}", HandleAsync);
+        admin.MapGet("/email/ca", DownloadAuthorityAsync);
+    }
+
+    private static async Task<IResult> DownloadAuthorityAsync(EmailGateway gateway, CancellationToken ct)
+    {
+        var settings = await gateway.GetAsync(ct);
+        return settings.PublicAuthority is { } pem
+            ? Results.File(Encoding.ASCII.GetBytes(pem), "application/pem-certificate-chain", AuthorityFileName)
+            : Results.NotFound();
+    }
 
     private static async Task<IResult> HandleAsync(string action, HttpContext context, IAntiforgery csrf,
-        EmailAdministration email, EmailQueue queue, EmailTransportClient smtp, AdminStore audit, AdminNotices notices, CancellationToken ct)
+        EmailGateway gateway, EmailAdministration email, EmailQueue queue, EmailTransportClient smtp,
+        AdminStore audit, AdminNotices notices, CancellationToken ct)
     {
         await csrf.ValidateRequestAsync(context);
         var form = await context.Request.ReadFormAsync(ct);
@@ -27,12 +41,16 @@ internal static class EmailAdminEndpoints
         {
             switch (action)
             {
+                case "settings":
+                    await gateway.SaveAsync(form.Text("hostname"), form.Number("limit"), form.Flag("enabled"),
+                        form.Flag("replaceTrust"), actor, ct);
+                    return Notice("Zapisano ustawienia poczty SMTP.");
                 case "transport":
                     await email.SaveTransportAsync(new EmailTransport
                     {
                         Id = form.OptionalId("id") ?? Guid.Empty, Name = form.Text("name"), Host = form.Text("host"),
                         Port = form.Number("port"), ImplicitTls = form.Flag("implicitTls"), Username = form.Optional("username"),
-                        Enabled = form.Flag("enabled")
+                        Enabled = form.Flag("enabled"), TrustedAuthority = form.Optional("trustedAuthority")
                     }, form.Text("password"), actor, ct);
                     return Notice("Zapisano dostawcę SMTP.");
                 case "check":
@@ -50,8 +68,13 @@ internal static class EmailAdminEndpoints
                 case "key":
                     if (!form.Flag("confirm"))
                         return Notice("Potwierdź wygenerowanie klucza. Poprzedni klucz zostanie unieważniony.");
+                    var settings = await gateway.GetAsync(ct);
                     var (app, secret) = await email.ReplaceKeyAsync(form.Id("id"), actor, ct);
-                    return new RazorComponentResult<EmailKeyCreated>(new { app.Login, app.Sender, Secret = secret });
+                    return new RazorComponentResult<EmailKeyCreated>(new
+                    {
+                        app.Login, app.Sender, Secret = secret, settings.Hostname,
+                        HasCertificate = settings.PublicAuthority is not null
+                    });
                 case "revoke":
                     await email.RevokeKeyAsync(form.Id("id"), actor, ct);
                     return Notice("Unieważniono klucz SMTP.");

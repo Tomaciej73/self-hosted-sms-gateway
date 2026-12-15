@@ -1,20 +1,53 @@
 @page "/admin/email"
 @attribute [Authorize(Policy = AdminAuthentication.Policy)]
+@using SmsGateway.Infrastructure.Email
+@using SmsGateway.Web.Email
 @inject GatewayOptions Options
 @inject GatewayDbContext Db
 @inject TimeProvider Clock
+@inject EmailGateway Gateway
+@inject EmailSubmission Listener
 
 <PageTitle>Poczta SMTP - SMS Gateway</PageTitle>
 <h1>Poczta SMTP</h1>
 <Notice />
-@if (Options.Mail.Enabled)
-{
-    <p>Host bramki <code>@Options.Mail.Hostname</code> · STARTTLS · @Options.Mail.DailyRecipientLimit odbiorców dziennie dla całej bramki</p>
-}
-else
-{
-    <p class="notice">Nasłuch SMTP jest wyłączony. Możesz skonfigurować dostawców i aplikacje przed włączeniem SMTP w Compose.</p>
-}
+<section class="card">
+    <div class="section-head">
+        <h2>Połączenie aplikacji z bramką</h2>
+        <a class="button secondary" href="/admin/email">Odśwież stan</a>
+    </div>
+    <p><strong>@Listener.StatusFor(settings)</strong> · Port <code>@Options.Mail.Port</code> · STARTTLS</p>
+    <form action="/admin/email/settings" method="post">
+        <AntiforgeryToken />
+        <div class="form-grid">
+            <label>Host SMTP
+                <input name="hostname" value="@Hostname" maxlength="253" spellcheck="false" autocapitalize="none" required />
+                <small class="muted">Domena lub adres IP bramki dostępny dla aplikacji.</small>
+            </label>
+            <label>Limit odbiorców dziennie (UTC)
+                <input type="number" name="limit" min="1" max="@EmailSettings.MaxDailyRecipientLimit"
+                       value="@settings.DailyRecipientLimit" required />
+            </label>
+            <label class="check"><input type="checkbox" name="enabled" checked="@settings.Enabled" /> Włącz pocztę SMTP</label>
+            <button type="submit">Zapisz ustawienia SMTP</button>
+        </div>
+        @if (settings.PublicAuthority is not null)
+        {
+            <details>
+                <summary>Certyfikat zaufania SMTP</summary>
+                <p>Ważny do @Display.Utc(settings.AuthorityExpiresAt). Pobierz go dla aplikacji korzystających z bramki.</p>
+                <a class="button secondary" href="/admin/email/ca">Pobierz certyfikat zaufania</a>
+                <label class="check"><input type="checkbox" name="replaceTrust" />
+                    Utwórz nowy certyfikat zaufania. Zaktualizuję plik certyfikatu w podłączonych aplikacjach.
+                </label>
+            </details>
+        }
+        else
+        {
+            <p class="muted">Certyfikat wygeneruje się przy pierwszym włączeniu poczty.</p>
+        }
+    </form>
+</section>
 <section class="card">
     <h2>Dostawcy SMTP</h2>
     <details>
@@ -35,7 +68,7 @@ else
     {
         <details>
             <summary>Dodaj aplikację e-mail</summary>
-            <EmailApplicationForm Transports="transports" />
+            <EmailApplicationForm Transports="transports" DefaultLimit="settings.DailyRecipientLimit" />
         </details>
     }
     else
@@ -46,8 +79,8 @@ else
     {
         <details>
             <summary>@app.Login · @(app.Enabled ? "Aktywna" : "Wyłączona") · @(app.KeyHash is null ? "Brak klucza" : "Klucz skonfigurowany")</summary>
-            <p class="muted">Odbiorcy dzisiaj @counts.GetValueOrDefault(app.Id) / @app.DailyRecipientLimit</p>
-            <EmailApplicationForm Application="app" Transports="transports" />
+            <p class="muted">Odbiorcy dzisiaj @counts.GetValueOrDefault(app.Id) / @Math.Min(app.DailyRecipientLimit, settings.DailyRecipientLimit)</p>
+            <EmailApplicationForm Application="app" Transports="transports" DefaultLimit="settings.DailyRecipientLimit" />
             <h3>Klucz SMTP</h3>
             <form class="form-grid" action="/admin/email/key" method="post">
                 <AntiforgeryToken />
@@ -63,7 +96,7 @@ else
                     <button class="danger" type="submit">Unieważnij klucz SMTP</button>
                 </form>
             }
-            @if (Options.Mail.Enabled && app.Enabled && app.Transport.Enabled)
+            @if (settings.Enabled && app.Enabled && app.Transport.Enabled)
             {
                 <h3>Test wysyłki</h3>
                 <form class="form-grid" action="/admin/email/test" method="post">
@@ -116,16 +149,19 @@ else
 </section>
 
 @code {
+    private EmailSettings settings = new();
     private EmailTransport[] transports = [];
     private EmailApplication[] applications = [];
     private Dictionary<Guid, int> counts = [];
     private HistoryRow[] history = [];
     [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
+    private string Hostname => settings.Hostname.Length == 0 ? HttpContext.Request.Host.Host.Trim('[', ']') : settings.Hostname;
 
     protected override async Task OnInitializedAsync()
     {
         var ct = HttpContext.RequestAborted;
         var today = Clock.GetUtcNow().UtcDateTime.Date;
+        settings = await Gateway.GetAsync(ct);
         transports = await Db.EmailTransports.AsNoTracking().OrderBy(row => row.Name).ToArrayAsync(ct);
         applications = await Db.EmailApplications.AsNoTracking().Include(row => row.Transport).OrderBy(row => row.Login).ToArrayAsync(ct);
         counts = await Db.EmailMessages.Where(row => row.EnqueuedAt >= today).GroupBy(row => row.ApplicationId)

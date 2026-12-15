@@ -12,7 +12,7 @@ public sealed class EmailDispatcher(GatewayDbContext db, GatewayOptions options,
 {
     public async Task<bool> DispatchOneAsync(CancellationToken ct)
     {
-        if (!options.Mail.Enabled)
+        if (!await db.EmailSettings.AnyAsync(row => row.Enabled, ct))
             return false;
         var job = await ClaimAsync(ct);
         if (job is null)
@@ -35,6 +35,9 @@ public sealed class EmailDispatcher(GatewayDbContext db, GatewayOptions options,
     {
         var now = clock.GetUtcNow().UtcDateTime;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!await db.EmailSettings.AnyAsync(row => row.Enabled, ct))
+            return null;
+
         await db.EmailMessages.Where(row => row.State == EmailState.Sending && row.LeaseUntil <= now)
             .ExecuteUpdateAsync(s => s.SetProperty(row => row.State, EmailState.Unknown)
                 .SetProperty(row => row.ResultCode, "interrupted")

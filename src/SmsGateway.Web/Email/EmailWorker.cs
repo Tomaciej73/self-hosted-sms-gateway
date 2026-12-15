@@ -7,7 +7,7 @@ internal sealed class EmailWorker(GatewayOptions options, IServiceScopeFactory s
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.WorkerEnabled || !options.Mail.Enabled)
+        if (!options.WorkerEnabled)
             return;
         while (!stoppingToken.IsCancellationRequested)
         {

@@ -421,6 +421,40 @@ namespace SmsGateway.Infrastructure.Persistence.Migrations
                     b.ToTable("EmailMessages");
                 });
 
+            modelBuilder.Entity("SmsGateway.Domain.EmailSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("AuthorityExpiresAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DailyRecipientLimit")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Hostname")
+                        .IsRequired()
+                        .HasMaxLength(253)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ListenerRevision")
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("ProtectedAuthority")
+                        .HasColumnType("BLOB");
+
+                    b.Property<string>("PublicAuthority")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("EmailSettings");
+                });
+
             modelBuilder.Entity("SmsGateway.Domain.EmailTransport", b =>
                 {
                     b.Property<Guid>("Id")
@@ -445,6 +479,9 @@ namespace SmsGateway.Infrastructure.Persistence.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("ProtectedPassword")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TrustedAuthority")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Username")

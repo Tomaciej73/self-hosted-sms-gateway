@@ -23,6 +23,13 @@
     </label>
     <label class="check"><input type="checkbox" name="enabled" checked="@(Transport?.Enabled ?? true)" /> Dostawca aktywny</label>
     <button type="submit">@(Transport is null ? "Dodaj dostawcę SMTP" : "Zapisz dostawcę SMTP")</button>
+    <details class="span">
+        <summary>Prywatny certyfikat zaufania dostawcy (opcjonalnie)</summary>
+        <label>Publiczny certyfikat CA w formacie PEM
+            <textarea name="trustedAuthority" maxlength="@EmailTransport.MaxAuthorityLength" rows="4" spellcheck="false">@Transport?.TrustedAuthority</textarea>
+            <small class="muted">Dla serwera z własnym CA. Pozostaw puste, aby użyć systemowych certyfikatów zaufania.</small>
+        </label>
+    </details>
 </form>
 @if (Transport is not null)
 {

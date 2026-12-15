@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +14,7 @@ namespace SmsGateway.Infrastructure.Email;
 
 public sealed record EmailIdentity(Guid Id, string Sender, string KeyHash);
 
-public sealed class EmailAdministration(GatewayDbContext db, GatewayOptions options, TimeProvider clock, EmailProtection protection)
+public sealed class EmailAdministration(GatewayDbContext db, TimeProvider clock, EmailProtection protection)
 {
     public static bool IsAddress(string address) =>
         address.Length is > 0 and <= 254 && address.Contains('@') &&
@@ -29,6 +30,24 @@ public sealed class EmailAdministration(GatewayDbContext db, GatewayOptions opti
             input.Username?.Length > 256 || password.Length > 1024 ||
             input.Username is null && password.Length > 0)
             throw SubmissionRules.Invalid("invalid_email_transport", "Sprawdź nazwę, adres, port i dane logowania SMTP.");
+
+        string? trustedAuthority = null;
+        if (input.TrustedAuthority is { } pem)
+        {
+            try
+            {
+                if (pem.Length > EmailTransport.MaxAuthorityLength)
+                    throw new CryptographicException();
+                using var certificate = X509Certificate2.CreateFromPem(pem);
+                if (!certificate.Extensions.OfType<X509BasicConstraintsExtension>().Any(extension => extension.CertificateAuthority))
+                    throw new CryptographicException();
+                trustedAuthority = certificate.ExportCertificatePem();
+            }
+            catch (CryptographicException)
+            {
+                throw SubmissionRules.Invalid("invalid_email_transport_ca", "Wklej publiczny certyfikat CA dostawcy w formacie PEM.");
+            }
+        }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var existing = input.Id == Guid.Empty ? null : await TransportAsync(input.Id, ct);
@@ -51,6 +70,7 @@ public sealed class EmailAdministration(GatewayDbContext db, GatewayOptions opti
         transport.Enabled = input.Enabled;
         transport.Username = input.Username;
         transport.ProtectedPassword = input.Username is null ? null : savedPassword;
+        transport.TrustedAuthority = trustedAuthority;
         if (existing is null)
             db.EmailTransports.Add(transport);
         Audit("email_transport_saved", actor, "email_transport", id);
@@ -64,7 +84,7 @@ public sealed class EmailAdministration(GatewayDbContext db, GatewayOptions opti
         var login = input.Login.Trim().ToLowerInvariant();
         if (login.Length is < 2 or > 64 || !char.IsAsciiLetterOrDigit(login[0]) ||
             !login.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-') ||
-            !IsAddress(input.Sender) || input.DailyRecipientLimit < 1 || input.DailyRecipientLimit > options.Mail.DailyRecipientLimit)
+            !IsAddress(input.Sender) || input.DailyRecipientLimit is < 1 or > EmailSettings.MaxDailyRecipientLimit)
             throw SubmissionRules.Invalid("invalid_email_application",
                 "Sprawdź login, pojedynczy adres nadawcy i dzienny limit odbiorców.");
 

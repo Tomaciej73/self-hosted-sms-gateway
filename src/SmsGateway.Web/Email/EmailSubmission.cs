@@ -1,11 +1,16 @@
 using System.Buffers;
 using System.Net;
 using System.Net.Security;
+using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Microsoft.EntityFrameworkCore;
 using SmsGateway.Application;
 using SmsGateway.Application.Queue;
+using SmsGateway.Domain;
 using SmsGateway.Infrastructure.Email;
+using SmsGateway.Infrastructure.Persistence;
 using SmtpServer;
 using SmtpServer.Authentication;
 using SmtpServer.Mail;
@@ -14,39 +19,95 @@ using SmtpServer.Storage;
 
 namespace SmsGateway.Web.Email;
 
-internal sealed class EmailSubmission(GatewayOptions options, IHostEnvironment environment, IServiceScopeFactory scopes,
-    ILogger<EmailSubmission> logger) : BackgroundService
+internal sealed class EmailSubmission(GatewayOptions options, EmailCertificates certificates, TimeProvider clock,
+    IServiceScopeFactory scopes, ILogger<EmailSubmission> logger) : BackgroundService
 {
+    private sealed record ListenerStatus(Guid Revision, string? Error);
+    private volatile ListenerStatus? status;
+
+    public string StatusFor(EmailSettings settings)
+    {
+        var current = status;
+        if (!settings.Enabled)
+            return "Wyłączony";
+        return current?.Revision == settings.ListenerRevision ? current.Error ?? "Nasłuchuje" : "Uruchamianie";
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var mail = options.Mail;
-        if (!mail.Enabled)
-            return;
-
-        var file = Path.GetFullPath(mail.CertificatePath, environment.ContentRootPath);
-        var certificates = X509CertificateLoader.LoadPkcs12CollectionFromFile(file, mail.CertificatePassword,
-            X509KeyStorageFlags.EphemeralKeySet);
-        try
+        var interval = TimeSpan.FromSeconds(options.WorkerPollSeconds);
+        while (!stoppingToken.IsCancellationRequested)
         {
-            var certificate = certificates.OfType<X509Certificate2>().FirstOrDefault(item => item.HasPrivateKey);
-            if (certificate is null || certificate.NotBefore.ToUniversalTime() > DateTime.UtcNow ||
-                certificate.NotAfter.ToUniversalTime() <= DateTime.UtcNow)
-                throw new InvalidOperationException("Certyfikat SMTP musi być ważny i zawierać klucz prywatny.");
-            await ListenAsync(mail, certificate, certificates, stoppingToken);
-        }
-        finally
-        {
-            foreach (var item in certificates)
-                item.Dispose();
+            EmailSettings? settings = null;
+            try
+            {
+                await using (var scope = scopes.CreateAsyncScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+                    settings = await db.EmailSettings.AsNoTracking().SingleOrDefaultAsync(row => row.Enabled, stoppingToken);
+                }
+                if (settings is not null)
+                {
+                    await ListenUntilChangedAsync(settings, interval, stoppingToken);
+                    continue;
+                }
+                status = null;
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                var error = ex switch
+                {
+                    CryptographicException => "Certyfikat zaufania jest niedostępny lub wygasł.",
+                    SocketException => "Nie można otworzyć portu SMTP.",
+                    _ => "Nie udało się uruchomić nasłuchu SMTP."
+                };
+                var failed = new ListenerStatus(settings?.ListenerRevision ?? Guid.Empty, error);
+                if (failed != status)
+                    logger.LogError("Błąd nasłuchu SMTP ({ErrorType}).", ex.GetType().Name);
+                status = failed;
+            }
+            await Task.Delay(interval, stoppingToken);
         }
     }
 
-    private async Task ListenAsync(MailOptions mail, X509Certificate2 certificate, X509Certificate2Collection certificates, CancellationToken ct)
+    private async Task ListenUntilChangedAsync(EmailSettings settings, TimeSpan interval, CancellationToken stoppingToken)
     {
-        var chain = new X509Certificate2Collection(certificates);
-        chain.Remove(certificate);
-        var tls = SslStreamCertificateContext.Create(certificate, chain, offline: true);
-        var serverOptions = new SmtpServerOptionsBuilder().ServerName(mail.Hostname)
+        using var certificate = certificates.IssueServerCertificate(settings);
+        var expiresAt = certificate.NotAfter.ToUniversalTime();
+        var renewAt = expiresAt == settings.AuthorityExpiresAt ? expiresAt : expiresAt.AddDays(-7);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var running = ListenAsync(settings.Hostname, certificate, cancellation.Token);
+        try
+        {
+            if (!running.IsCompleted)
+                status = new ListenerStatus(settings.ListenerRevision, null);
+            while (await Task.WhenAny(running, Task.Delay(interval, stoppingToken)) != running)
+            {
+                stoppingToken.ThrowIfCancellationRequested();
+                if (clock.GetUtcNow().UtcDateTime >= renewAt)
+                    return;
+                await using var scope = scopes.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+                if (!await db.EmailSettings.AnyAsync(row => row.Enabled && row.ListenerRevision == settings.ListenerRevision,
+                    stoppingToken))
+                    return;
+            }
+            await running;
+            if (!stoppingToken.IsCancellationRequested)
+                throw new InvalidOperationException("Nasłuch SMTP zakończył się niespodziewanie.");
+        }
+        finally
+        {
+            await cancellation.CancelAsync();
+            await running;
+        }
+    }
+
+    private async Task ListenAsync(string hostname, X509Certificate2 certificate, CancellationToken ct)
+    {
+        var mail = options.Mail;
+        var tls = SslStreamCertificateContext.Create(certificate, additionalCertificates: null, offline: true);
+        var serverOptions = new SmtpServerOptionsBuilder().ServerName(hostname)
             .MaxAuthenticationAttempts(3).MaxMessageSize(mail.MaxMessageBytes, MaxMessageSizeHandling.Strict)
             .CommandWaitTimeout(TimeSpan.FromSeconds(mail.SessionTimeoutSeconds))
             .Endpoint(endpoint => endpoint.Endpoint(new IPEndPoint(IPAddress.Parse(mail.BindAddress), mail.Port))

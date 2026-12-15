@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.StaticAssets;
 using Microsoft.Extensions.Options;
 using SmsGateway.Application;
+using SmsGateway.Domain;
 using SmsGateway.Web.Api;
 
 namespace SmsGateway.Web;
@@ -174,25 +175,20 @@ public static class GatewaySecurity
             Require(options.InitialProviders[index].SegmentPriceMinorUnits is not < 0,
                 $"InitialProviders:{index}:SegmentPriceMinorUnits", "ustaw nieujemną stawkę segmentu.");
 
-        if (options.Mail.Enabled)
-        {
-            var mail = options.Mail;
-            Require(IPAddress.TryParse(mail.BindAddress, out _), "Mail:BindAddress", "podaj poprawny adres IP nasłuchu.");
-            Require(mail.Hostname.Length <= 253 && Uri.CheckHostName(mail.Hostname) == UriHostNameType.Dns,
-                "Mail:Hostname", "podaj nazwę hosta SMTP.");
-            Require(!string.IsNullOrWhiteSpace(mail.CertificatePath), "Mail:CertificatePath", "podaj plik PKCS#12 dla SMTP.");
-            Require(mail.Port is > 0 and <= 65535, "Mail:Port", "podaj port od 1 do 65535.");
-            Require(mail.MaxMessageBytes is >= 16384 and <= 10485760, "Mail:MaxMessageBytes", "podaj rozmiar od 16 KiB do 10 MiB.");
-            Require(mail.MaxRecipients is >= 1 and <= 100, "Mail:MaxRecipients", "podaj limit od 1 do 100.");
-            Require(mail.MaxQueuedMessages is >= 1 and <= 10000, "Mail:MaxQueuedMessages", "podaj limit od 1 do 10000.");
-            Require(mail.MaxConnections is >= 1 and <= 100, "Mail:MaxConnections", "podaj limit od 1 do 100.");
-            Require(mail.SessionTimeoutSeconds is >= 5 and <= 300, "Mail:SessionTimeoutSeconds", "podaj od 5 do 300 sekund.");
-            Require(mail.TransportTimeoutSeconds is >= 1 and <= 120, "Mail:TransportTimeoutSeconds", "podaj od 1 do 120 sekund.");
-            Require(mail.MessageTtlSeconds is >= 60 and <= 86400, "Mail:MessageTtlSeconds", "podaj od 60 do 86400 sekund.");
-            Require(mail.RetryDelaySeconds is >= 1 and <= 3600, "Mail:RetryDelaySeconds", "podaj od 1 do 3600 sekund.");
-            Require(mail.MaxAttempts is >= 1 and <= 10, "Mail:MaxAttempts", "podaj limit od 1 do 10.");
-            Require(mail.DailyRecipientLimit is >= 1 and <= 100000, "Mail:DailyRecipientLimit", "podaj limit od 1 do 100000.");
-        }
+        var mail = options.Mail;
+        Require(IPAddress.TryParse(mail.BindAddress, out _), "Mail:BindAddress", "podaj poprawny adres IP nasłuchu.");
+        Require(mail.Port is > 0 and <= 65535, "Mail:Port", "podaj port od 1 do 65535.");
+        Require(mail.MaxMessageBytes is >= 16384 and <= 10485760, "Mail:MaxMessageBytes", "podaj rozmiar od 16 KiB do 10 MiB.");
+        Require(mail.MaxRecipients is >= 1 and <= 100, "Mail:MaxRecipients", "podaj limit od 1 do 100.");
+        Require(mail.MaxQueuedMessages is >= 1 and <= 10000, "Mail:MaxQueuedMessages", "podaj limit od 1 do 10000.");
+        Require(mail.MaxConnections is >= 1 and <= 100, "Mail:MaxConnections", "podaj limit od 1 do 100.");
+        Require(mail.SessionTimeoutSeconds is >= 5 and <= 300, "Mail:SessionTimeoutSeconds", "podaj od 5 do 300 sekund.");
+        Require(mail.TransportTimeoutSeconds is >= 1 and <= 120, "Mail:TransportTimeoutSeconds", "podaj od 1 do 120 sekund.");
+        Require(mail.MessageTtlSeconds is >= 60 and <= 86400, "Mail:MessageTtlSeconds", "podaj od 60 do 86400 sekund.");
+        Require(mail.RetryDelaySeconds is >= 1 and <= 3600, "Mail:RetryDelaySeconds", "podaj od 1 do 3600 sekund.");
+        Require(mail.MaxAttempts is >= 1 and <= 10, "Mail:MaxAttempts", "podaj limit od 1 do 10.");
+        Require(mail.DefaultDailyRecipientLimit is >= 1 and <= EmailSettings.MaxDailyRecipientLimit,
+            "Mail:DefaultDailyRecipientLimit", $"podaj limit od 1 do {EmailSettings.MaxDailyRecipientLimit}.");
 
         if (failures.Count > 0)
             throw new OptionsValidationException("Gateway", typeof(GatewayOptions), failures);
