@@ -1,0 +1,18 @@
+services:
+  gateway:
+    ports:
+      - "${SMTP_GATEWAY_BIND:-127.0.0.1}:${SMTP_GATEWAY_HOST_PORT:-587}:${SMTP_GATEWAY_PORT:-2587}"
+    environment:
+      Gateway__Mail__Enabled: "true"
+      Gateway__Mail__Port: ${SMTP_GATEWAY_PORT:-2587}
+      Gateway__Mail__Hostname: ${SMTP_GATEWAY_HOSTNAME:?Ustaw nazwę hosta SMTP}
+      Gateway__Mail__CertificatePath: ${SMTP_GATEWAY_CERT_PATH:?Ustaw ścieżkę certyfikatu SMTP w kontenerze}
+      Gateway__Mail__CertificatePassword: ${SMTP_GATEWAY_CERT_PASSWORD:-}
+      Gateway__Mail__DailyRecipientLimit: ${SMTP_GATEWAY_DAILY_RECIPIENT_LIMIT:-300}
+    volumes:
+      - type: bind
+        source: ${SMTP_GATEWAY_CERT_HOST_FILE:?Ustaw ścieżkę pliku PKCS12 na hoście}
+        target: ${SMTP_GATEWAY_CERT_PATH:?Ustaw ścieżkę certyfikatu SMTP w kontenerze}
+        read_only: true
+        bind:
+          create_host_path: false

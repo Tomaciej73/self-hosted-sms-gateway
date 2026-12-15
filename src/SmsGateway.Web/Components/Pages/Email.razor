@@ -1,0 +1,151 @@
+@page "/admin/email"
+@attribute [Authorize(Policy = AdminAuthentication.Policy)]
+@inject GatewayOptions Options
+@inject GatewayDbContext Db
+@inject TimeProvider Clock
+
+<PageTitle>Poczta SMTP - SMS Gateway</PageTitle>
+<h1>Poczta SMTP</h1>
+<Notice />
+@if (Options.Mail.Enabled)
+{
+    <p>Host bramki <code>@Options.Mail.Hostname</code> · STARTTLS · @Options.Mail.DailyRecipientLimit odbiorców dziennie dla całej bramki</p>
+}
+else
+{
+    <p class="notice">Nasłuch SMTP jest wyłączony. Możesz skonfigurować dostawców i aplikacje przed włączeniem SMTP w Compose.</p>
+}
+<section class="card">
+    <h2>Dostawcy SMTP</h2>
+    <details>
+        <summary>Dodaj dostawcę SMTP</summary>
+        <EmailTransportForm />
+    </details>
+    @foreach (var transport in transports)
+    {
+        <details>
+            <summary>@transport.Name · @(transport.Enabled ? "Aktywny" : "Wyłączony")</summary>
+            <EmailTransportForm Transport="transport" />
+        </details>
+    }
+</section>
+<section class="card">
+    <h2>Aplikacje e-mail</h2>
+    @if (transports.Length > 0)
+    {
+        <details>
+            <summary>Dodaj aplikację e-mail</summary>
+            <EmailApplicationForm Transports="transports" />
+        </details>
+    }
+    else
+    {
+        <p class="muted">Dodaj dostawcę SMTP, aby przypisać go aplikacji.</p>
+    }
+    @foreach (var app in applications)
+    {
+        <details>
+            <summary>@app.Login · @(app.Enabled ? "Aktywna" : "Wyłączona") · @(app.KeyHash is null ? "Brak klucza" : "Klucz skonfigurowany")</summary>
+            <p class="muted">Odbiorcy dzisiaj @counts.GetValueOrDefault(app.Id) / @app.DailyRecipientLimit</p>
+            <EmailApplicationForm Application="app" Transports="transports" />
+            <h3>Klucz SMTP</h3>
+            <form class="form-grid" action="/admin/email/key" method="post">
+                <AntiforgeryToken />
+                <input type="hidden" name="id" value="@app.Id" />
+                <label class="check"><input type="checkbox" name="confirm" required /> Wygeneruj klucz i unieważnij poprzedni</label>
+                <button type="submit">Generuj klucz SMTP</button>
+            </form>
+            @if (app.KeyHash is not null)
+            {
+                <form action="/admin/email/revoke" method="post">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="id" value="@app.Id" />
+                    <button class="danger" type="submit">Unieważnij klucz SMTP</button>
+                </form>
+            }
+            @if (Options.Mail.Enabled && app.Enabled && app.Transport.Enabled)
+            {
+                <h3>Test wysyłki</h3>
+                <form class="form-grid" action="/admin/email/test" method="post">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="id" value="@app.Id" />
+                    <label>Adres odbiorcy<input type="email" name="recipient" maxlength="254" required /></label>
+                    <label class="check"><input type="checkbox" name="confirm" required /> Potwierdzam wysłanie testu</label>
+                    <button class="secondary" type="submit">Wyślij testowy e-mail</button>
+                </form>
+            }
+        </details>
+    }
+</section>
+<section class="card">
+    <div class="section-head">
+        <h2>Ostatnie wysyłki e-mail</h2>
+        <a class="button secondary" href="/admin/email">Odśwież</a>
+    </div>
+    @if (history.Length == 0)
+    {
+        <p class="muted">Jeszcze nie przyjęto wiadomości.</p>
+    }
+    else
+    {
+        <div class="table-wrap" role="region" aria-label="Historia SMTP" tabindex="0">
+            <table>
+                <thead><tr><th>Dodano (UTC)</th><th>Aplikacja</th><th>Dostawca</th><th>Odbiorcy</th><th>Status</th><th>Próby</th></tr></thead>
+                <tbody>
+                    @foreach (var message in history)
+                    {
+                        <tr>
+                            <td>@Display.Utc(message.EnqueuedAt)<br /><small class="muted">@message.Id.ToString("N")</small></td>
+                            <td>@message.Login</td>
+                            <td>@message.Provider</td>
+                            <td>@message.RecipientCount</td>
+                            <td>
+                                @Status(message.State)
+                                @if (message.ResultCode is { } resultCode)
+                                {
+                                    <small class="muted">(@resultCode)</small>
+                                }
+                            </td>
+                            <td>@message.Attempts</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    private EmailTransport[] transports = [];
+    private EmailApplication[] applications = [];
+    private Dictionary<Guid, int> counts = [];
+    private HistoryRow[] history = [];
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = HttpContext.RequestAborted;
+        var today = Clock.GetUtcNow().UtcDateTime.Date;
+        transports = await Db.EmailTransports.AsNoTracking().OrderBy(row => row.Name).ToArrayAsync(ct);
+        applications = await Db.EmailApplications.AsNoTracking().Include(row => row.Transport).OrderBy(row => row.Login).ToArrayAsync(ct);
+        counts = await Db.EmailMessages.Where(row => row.EnqueuedAt >= today).GroupBy(row => row.ApplicationId)
+            .Select(group => new { Id = group.Key, Recipients = group.Sum(item => item.RecipientCount) })
+            .ToDictionaryAsync(row => row.Id, row => row.Recipients, ct);
+        history = await Db.EmailMessages.AsNoTracking().OrderByDescending(row => row.EnqueuedAt).ThenByDescending(row => row.Id)
+            .Select(row => new HistoryRow(row.Id, row.EnqueuedAt, row.Application.Login, row.Transport.Name,
+                row.RecipientCount, row.State, row.Attempts, row.ResultCode)).Take(Options.MaxPageSize).ToArrayAsync(ct);
+    }
+
+    private static string Status(EmailState state) => state switch
+    {
+        EmailState.Queued => "W kolejce",
+        EmailState.Sending => "Wysyłanie",
+        EmailState.Accepted => "Przyjęte przez SMTP",
+        EmailState.Failed => "Niepowodzenie",
+        EmailState.Expired => "Wygasło",
+        _ => "Wynik nieznany"
+    };
+
+    private sealed record HistoryRow(Guid Id, DateTime EnqueuedAt, string Login, string Provider,
+        int RecipientCount, EmailState State, int Attempts, string? ResultCode);
+}

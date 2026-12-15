@@ -26,8 +26,8 @@ services:
       Gateway__BackupDirectory: ${SMS_GATEWAY_BACKUPS_DIR}
       Gateway__SecretsDirectory: ${SMS_GATEWAY_SECRETS_DIR}
       Gateway__ProbeUrl: http://127.0.0.1:${SMS_GATEWAY_PORT}/health/ready
-      Gateway__TrustedProxies__0: ${SMS_GATEWAY_TRUSTED_PROXY_0}
-      Gateway__TrustedProxies__1: ${SMS_GATEWAY_TRUSTED_PROXY_1}
+      Gateway__TrustedProxies__0: ${SMS_GATEWAY_TRUSTED_PROXY_0:-${SMS_GATEWAY_TRUSTED_PROXY:-}}
+      Gateway__TrustedProxies__1: ${SMS_GATEWAY_TRUSTED_PROXY_1:-}
       Gateway__ApplyMigrationsOnStartup: ${SMS_GATEWAY_AUTO_MIGRATE}
       Gateway__AllowLiveProviders: ${SMS_GATEWAY_ALLOW_LIVE_PROVIDERS}
       Gateway__Smsik__ContractApproved: ${SMS_GATEWAY_SMSIK_CONTRACT_APPROVED}

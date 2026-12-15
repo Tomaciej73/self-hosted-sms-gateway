@@ -1,0 +1,38 @@
+<form class="form-grid" action="/admin/email/transport" method="post">
+    <AntiforgeryToken />
+    @if (Transport is not null)
+    {
+        <input type="hidden" name="id" value="@Transport.Id" />
+    }
+    <label>Nazwa<input name="name" value="@Transport?.Name" maxlength="100" required /></label>
+    <label>Host SMTP<input name="host" value="@Transport?.Host" maxlength="253" placeholder="np. smtp-relay.brevo.com" required /></label>
+    <label>Port<input type="number" name="port" min="1" max="65535" value="@Transport?.Port" required /></label>
+    <label>Szyfrowanie
+        <select name="implicitTls">
+            <option value="false" selected="@(Transport?.ImplicitTls != true)">STARTTLS (zwykle 587)</option>
+            <option value="true" selected="@(Transport?.ImplicitTls == true)">TLS od połączenia (zwykle 465)</option>
+        </select>
+    </label>
+    <label>Login SMTP<input name="username" value="@Transport?.Username" maxlength="256" autocomplete="off" /></label>
+    <label>Hasło SMTP
+        <input type="password" name="password" maxlength="1024" autocomplete="new-password" />
+        @if (Transport?.ProtectedPassword is not null)
+        {
+            <small class="muted">Hasło zapisane. Wpisz je ponownie, jeśli zmieniasz dane połączenia.</small>
+        }
+    </label>
+    <label class="check"><input type="checkbox" name="enabled" checked="@(Transport?.Enabled ?? true)" /> Dostawca aktywny</label>
+    <button type="submit">@(Transport is null ? "Dodaj dostawcę SMTP" : "Zapisz dostawcę SMTP")</button>
+</form>
+@if (Transport is not null)
+{
+    <form class="fields" action="/admin/email/check" method="post">
+        <AntiforgeryToken />
+        <input type="hidden" name="id" value="@Transport.Id" />
+        <div><button class="secondary" type="submit">Sprawdź połączenie</button></div>
+    </form>
+}
+
+@code {
+    [Parameter] public EmailTransport? Transport { get; set; }
+}

@@ -14,6 +14,7 @@ using SmsGateway.Infrastructure.Persistence;
 using SmsGateway.Infrastructure.Queue;
 using SmsGateway.Infrastructure.Security;
 using SmsGateway.Web.Components.Pages;
+using SmsGateway.Web.Email;
 
 namespace SmsGateway.Web.Admin;
 
@@ -31,6 +32,7 @@ public static class AdminEndpoints
         }).RequireAuthorization(AdminAuthentication.Policy).ExcludeFromDescription();
         var group = app.MapGroup("/admin").RequireAuthorization(AdminAuthentication.Policy).ExcludeFromDescription();
         AdminTwoFactorEndpoints.Map(app, group);
+        group.MapEmailAdministration();
         group.MapPost("/action/{action}", HandleActionAsync);
         group.MapPost("/messages/export", ExportAsync);
     }

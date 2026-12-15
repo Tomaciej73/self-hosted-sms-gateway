@@ -1,0 +1,37 @@
+@inject GatewayOptions Options
+
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <base href="/" />
+    <link href="@Assets["gateway.css"]" rel="stylesheet" />
+    <script src="@Assets["gateway.js"]" defer></script>
+    <title>Klucz SMTP - SMS Gateway</title>
+</head>
+<body>
+    <main class="frame key-result">
+        <section class="card entry-card">
+            <h1>Klucz SMTP</h1>
+            <p>Skopiuj klucz teraz do konfiguracji aplikacji. Po zamknięciu tego widoku możesz wygenerować nowy.</p>
+            <div class="fields">
+                <label>Hasło SMTP <code>SMTP_PASSWORD</code>
+                    <textarea data-secret data-return-url="/admin/email" class="secret-value" rows="2" readonly spellcheck="false">@Secret</textarea>
+                </label>
+                <div><button type="button" class="secondary" data-copy-secret hidden>Kopiuj hasło SMTP</button></div>
+                <p><code>SMTP_USERNAME</code> <strong>@Login</strong><br />
+                   <code>MAIL_FROM_ADDRESS</code> <strong>@Sender</strong></p>
+                <p>Użyj hosta @(string.IsNullOrEmpty(Options.Mail.Hostname) ? "bramki" : Options.Mail.Hostname) i portu SMTP wystawionego w Compose. Włącz STARTTLS.</p>
+                <a class="button" href="/admin/email">Wróć do poczty SMTP</a>
+            </div>
+        </section>
+    </main>
+</body>
+</html>
+
+@code {
+    [Parameter] public string Login { get; set; } = "";
+    [Parameter] public string Sender { get; set; } = "";
+    [Parameter] public string Secret { get; set; } = "";
+}

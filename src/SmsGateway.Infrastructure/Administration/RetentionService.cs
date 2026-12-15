@@ -36,6 +36,17 @@ public sealed class RetentionService(GatewayDbContext db, GatewayOptions options
         var eventsCutoff = metadataCutoff < replayCutoff ? metadataCutoff : replayCutoff;
         await db.ProviderDeliveryEvents.Where(row => row.ReceivedAt < eventsCutoff).ExecuteDeleteAsync(ct);
         await db.AuditEvents.Where(row => row.Timestamp < metadataCutoff).ExecuteDeleteAsync(ct);
+        await db.EmailMessages.Where(row => row.State == EmailState.Queued && row.ExpiresAt <= now)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.State, EmailState.Expired)
+                .SetProperty(row => row.ResultCode, "expired")
+                .SetProperty(row => row.ProtectedPayload, (byte[]?)null), ct);
+        await db.EmailMessages.Where(row => row.State == EmailState.Sending && row.LeaseUntil <= now)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.State, EmailState.Unknown)
+                .SetProperty(row => row.ResultCode, "interrupted")
+                .SetProperty(row => row.LeaseUntil, (DateTime?)null)
+                .SetProperty(row => row.ProtectedPayload, (byte[]?)null), ct);
+        await db.EmailMessages.Where(row => row.EnqueuedAt < metadataCutoff && row.EnqueuedAt < now.Date &&
+            row.State != EmailState.Queued && row.State != EmailState.Sending).ExecuteDeleteAsync(ct);
         if (actor is not null)
         {
             QueueTransitions.Audit(db, "admin", actor, "retention_applied", "settings", "retention", now);

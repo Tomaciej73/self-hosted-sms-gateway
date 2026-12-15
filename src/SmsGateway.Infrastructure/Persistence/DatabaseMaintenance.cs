@@ -81,6 +81,16 @@ public sealed class DatabaseMaintenance(StoragePaths paths, TimeProvider clock)
             row.LastErrorMessage = "Po utworzeniu kopii wiadomość mogła zostać wysłana.";
             QueueTransitions.Change(db, row, SmsStatus.Unknown, "restored_snapshot", now);
         }
+        // A pre-email snapshot has no queue to quarantine. It will be migrated at startup.
+        if (await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM sqlite_schema WHERE name = 'EmailMessages' AND type = 'table'")
+            .SingleAsync(ct) == 1)
+        {
+            await db.EmailMessages.Where(row => row.State == EmailState.Sending || row.State == EmailState.Queued)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.State, EmailState.Unknown)
+                    .SetProperty(row => row.ProtectedPayload, (byte[]?)null)
+                    .SetProperty(row => row.ResultCode, "restored_snapshot")
+                    .SetProperty(row => row.LeaseUntil, (DateTime?)null), ct);
+        }
         QueueTransitions.Audit(db, "operator", "maintenance", "snapshot_restored", "settings", "global", now);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

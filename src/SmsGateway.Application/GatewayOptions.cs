@@ -50,6 +50,27 @@ public sealed class GatewayOptions
     public UsagePolicy GlobalPolicy { get; set; } = new();
     public SmsProvider[] InitialProviders { get; set; } = [];
     public SmsikOptions Smsik { get; set; } = new();
+    public MailOptions Mail { get; set; } = new();
+}
+
+public sealed class MailOptions
+{
+    public bool Enabled { get; set; }
+    public string BindAddress { get; set; } = "";
+    public int Port { get; set; }
+    public string Hostname { get; set; } = "";
+    public string CertificatePath { get; set; } = "";
+    public string? CertificatePassword { get; set; }
+    public int MaxMessageBytes { get; set; }
+    public int MaxRecipients { get; set; }
+    public int MaxQueuedMessages { get; set; }
+    public int MaxConnections { get; set; }
+    public int SessionTimeoutSeconds { get; set; }
+    public int TransportTimeoutSeconds { get; set; }
+    public int MessageTtlSeconds { get; set; }
+    public int RetryDelaySeconds { get; set; }
+    public int MaxAttempts { get; set; }
+    public int DailyRecipientLimit { get; set; }
 }
 
 public sealed class SmsikOptions

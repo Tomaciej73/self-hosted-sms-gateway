@@ -19,6 +19,9 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
     public DbSet<UsagePolicy> UsagePolicies => Set<UsagePolicy>();
     public DbSet<GatewaySettings> GatewaySettings => Set<GatewaySettings>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<EmailTransport> EmailTransports => Set<EmailTransport>();
+    public DbSet<EmailApplication> EmailApplications => Set<EmailApplication>();
+    public DbSet<EmailMessage> EmailMessages => Set<EmailMessage>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
@@ -100,6 +103,21 @@ public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options)
                 .OnDelete(DeleteBehavior.Cascade);
         });
         builder.Entity<AuditEvent>().HasIndex(x => x.Timestamp);
+        builder.Entity<EmailTransport>().HasIndex(x => x.Name).IsUnique();
+        builder.Entity<EmailApplication>(entity =>
+        {
+            entity.HasIndex(x => x.Login).IsUnique();
+            entity.HasOne(x => x.Transport).WithMany().OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<EmailMessage>(entity =>
+        {
+            entity.Property(x => x.State).HasConversion<string>().HasMaxLength(20);
+            entity.HasOne(x => x.Application).WithMany().OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Transport).WithMany().OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => new { x.ApplicationId, x.EnqueuedAt });
+            entity.HasIndex(x => x.EnqueuedAt);
+            entity.HasIndex(x => new { x.State, x.NextAttemptAt });
+        });
     }
 
     private sealed class UtcValueConverter() : ValueConverter<DateTime, DateTime>(

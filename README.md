@@ -15,6 +15,7 @@ Bramka jest modularnym monolitem ASP.NET Core na .NET 10 LTS. EF Core zapisuje d
 
 - [Instalacja lokalna i produkcyjna, reverse proxy, migracje i kopie](docs/deployment.md)
 - [Panel, limity, rezerwacje i naliczanie kosztów](docs/admin.md)
+- [Bramka poczty SMTP i konfiguracja KoleoWatch](docs/email.md)
 - [REST i OpenAPI](docs/api.md)
 - [Podłączenie istniejącego KoleoWatch](docs/koleowatch.md)
 - [Bezpieczeństwo, sekrety i retencja](docs/security.md)

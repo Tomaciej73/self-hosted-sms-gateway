@@ -1,0 +1,26 @@
+@inject GatewayOptions Options
+<form class="form-grid" action="/admin/email/application" method="post">
+    <AntiforgeryToken />
+    @if (Application is not null)
+    {
+        <input type="hidden" name="id" value="@Application.Id" />
+    }
+    <label>Login dla aplikacji<input name="login" value="@Application?.Login" maxlength="64" placeholder="koleowatch" required /></label>
+    <label>Dozwolony nadawca<input type="email" name="sender" value="@Application?.Sender" placeholder="powiadomienia@twojadomena.pl" maxlength="254" required /></label>
+    <label>Dostawca SMTP
+        <select name="transportId" required>
+            @foreach (var transport in Transports)
+            {
+                <option value="@transport.Id" selected="@(Application?.TransportId == transport.Id)">@transport.Name</option>
+            }
+        </select>
+    </label>
+    <label>Odbiorcy dziennie (UTC)<input type="number" name="limit" min="1" max="@Options.Mail.DailyRecipientLimit" value="@(Application?.DailyRecipientLimit ?? Options.Mail.DailyRecipientLimit)" required /></label>
+    <label class="check"><input type="checkbox" name="enabled" checked="@(Application?.Enabled ?? true)" /> Aplikacja aktywna</label>
+    <button type="submit">@(Application is null ? "Dodaj aplikację e-mail" : "Zapisz aplikację")</button>
+</form>
+
+@code {
+    [Parameter] public EmailApplication? Application { get; set; }
+    [Parameter, EditorRequired] public EmailTransport[] Transports { get; set; } = [];
+}

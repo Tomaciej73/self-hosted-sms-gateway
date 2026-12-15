@@ -62,7 +62,7 @@ if (secret && copy) {
         secret.defaultValue = "";
     });
     window.addEventListener("pageshow", event => {
-        if (event.persisted) location.replace("/admin/two-factor");
+        if (event.persisted) location.replace(secret.dataset.returnUrl || "/admin/two-factor");
     });
 }
 
