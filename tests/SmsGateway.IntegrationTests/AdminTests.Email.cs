@@ -22,6 +22,89 @@ namespace SmsGateway.IntegrationTests;
 public sealed partial class AdminTests
 {
     [Fact]
+    public async Task AdminCanChangeSmtpStatesAndRemoveUnusedEntries()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const string pagePath = "/admin/email";
+        const string storedSecret = "fixture-protected-secret";
+        await using var gateway = new GatewayFactory();
+        var password = $"Aa1!{Convert.ToHexString(RandomNumberGenerator.GetBytes(18))}";
+        gateway.Overrides["Gateway:Bootstrap:UserName"] = "fixture-admin";
+        gateway.Overrides["Gateway:Bootstrap:Password"] = password;
+        using var http = gateway.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false
+        });
+        await using var scope = gateway.Services.CreateAsyncScope();
+        await AdminAuthentication.BootstrapAsync(scope.ServiceProvider, ct);
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var transport = new EmailTransport
+        {
+            Id = Guid.NewGuid(), Name = "Fixture SMTP", Host = "localhost", Port = 587,
+            Enabled = true, ProtectedPassword = storedSecret
+        };
+        var app = new EmailApplication
+        {
+            Id = Guid.NewGuid(), Login = "koleowatch", Sender = "alerts@example.test",
+            TransportId = transport.Id, DailyRecipientLimit = 10, Enabled = true, KeyHash = "fixture-hash"
+        };
+        db.AddRange(transport, app);
+        await db.SaveChangesAsync(ct);
+        var login = await http.GetStringAsync("/admin/login", ct);
+        using var signedIn = await SubmitAsync(http, "/admin/sign-in", login,
+            new() { ["username"] = "fixture-admin", ["password"] = password });
+        Assert.Equal("/admin", signedIn.Headers.Location?.OriginalString);
+
+        var page = await http.GetStringAsync(pagePath, ct);
+        Assert.Contains("Dostawcy SMS", WebUtility.HtmlDecode(page));
+
+        await SubmitAction("transport-state", transport.Id, "enabled", "false");
+        var savedTransport = await db.EmailTransports.AsNoTracking().SingleAsync(ct);
+        Assert.False(savedTransport.Enabled);
+        Assert.Equal(storedSecret, savedTransport.ProtectedPassword);
+        await SubmitAction("transport-state", transport.Id, "enabled", "true");
+        Assert.True((await db.EmailTransports.AsNoTracking().SingleAsync(ct)).Enabled);
+
+        await SubmitAction("application-state", app.Id, "enabled", "false");
+        var savedApp = await db.EmailApplications.AsNoTracking().SingleAsync(ct);
+        Assert.False(savedApp.Enabled);
+        Assert.Equal(app.KeyHash, savedApp.KeyHash);
+        await SubmitAction("application-state", app.Id, "enabled", "true");
+        Assert.True((await db.EmailApplications.AsNoTracking().SingleAsync(ct)).Enabled);
+
+        await SubmitAction("application-delete", app.Id, "confirm", "false");
+        Assert.Contains("Potwierdź usunięcie aplikacji e-mail", WebUtility.HtmlDecode(page));
+        await SubmitAction("transport-delete", transport.Id, "confirm", "true");
+        Assert.Contains("przypisany do aplikacji", WebUtility.HtmlDecode(page));
+
+        var message = new EmailMessage
+        {
+            Id = Guid.NewGuid(), ApplicationId = app.Id, TransportId = transport.Id, State = EmailState.Accepted,
+            EnqueuedAt = DateTime.UtcNow, RecipientCount = 1
+        };
+        db.EmailMessages.Add(message);
+        await db.SaveChangesAsync(ct);
+        await SubmitAction("application-delete", app.Id, "confirm", "true");
+        Assert.Contains("w kolejce lub historii", WebUtility.HtmlDecode(page));
+        Assert.True(await db.EmailMessages.AnyAsync(ct));
+
+        db.EmailMessages.Remove(message);
+        await db.SaveChangesAsync(ct);
+        await SubmitAction("application-delete", app.Id, "confirm", "true");
+        await SubmitAction("transport-delete", transport.Id, "confirm", "true");
+        Assert.False(await db.EmailApplications.AnyAsync(ct));
+        Assert.False(await db.EmailTransports.AnyAsync(ct));
+
+        async Task SubmitAction(string action, Guid id, string field, string value)
+        {
+            using var response = await SubmitAsync(http, $"{pagePath}/{action}", page,
+                new() { ["id"] = id.ToString(), [field] = value });
+            Assert.Equal(pagePath, response.Headers.Location?.OriginalString);
+            page = await http.GetStringAsync(pagePath, ct);
+        }
+    }
+
+    [Fact]
     public async Task AdminKeyQueuesMailOnlyAfterTlsAuthenticationAndEnforcesSenderAndLimit()
     {
         var ct = TestContext.Current.CancellationToken;

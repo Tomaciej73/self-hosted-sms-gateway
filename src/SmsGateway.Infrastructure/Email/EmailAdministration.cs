@@ -119,6 +119,55 @@ public sealed class EmailAdministration(GatewayDbContext db, TimeProvider clock,
         return (app, secret);
     }
 
+    public async Task SetTransportEnabledAsync(Guid id, bool enabled, string actor, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var transport = await TransportAsync(id, ct);
+        transport.Enabled = enabled;
+        Audit(enabled ? "email_transport_enabled" : "email_transport_disabled", actor, "email_transport", id);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task SetApplicationEnabledAsync(Guid id, bool enabled, string actor, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var app = await ApplicationAsync(id, ct);
+        app.Enabled = enabled;
+        Audit(enabled ? "email_application_enabled" : "email_application_disabled", actor, "email_application", id);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task DeleteTransportAsync(Guid id, string actor, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var transport = await TransportAsync(id, ct);
+        if (await db.EmailApplications.AnyAsync(row => row.TransportId == id, ct))
+            throw SubmissionRules.Invalid("email_transport_assigned",
+                "Dostawca SMTP jest przypisany do aplikacji. Zmień dostawcę w tych aplikacjach albo wyłącz tego dostawcę.");
+        if (await db.EmailMessages.AnyAsync(row => row.TransportId == id, ct))
+            throw SubmissionRules.Invalid("email_transport_has_messages",
+                "Dostawca SMTP ma wpisy w kolejce lub historii. Możesz go wyłączyć.");
+        db.EmailTransports.Remove(transport);
+        Audit("email_transport_deleted", actor, "email_transport", id);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task DeleteApplicationAsync(Guid id, string actor, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var app = await ApplicationAsync(id, ct);
+        if (await db.EmailMessages.AnyAsync(row => row.ApplicationId == id, ct))
+            throw SubmissionRules.Invalid("email_application_has_messages",
+                "Aplikacja e-mail ma wpisy w kolejce lub historii. Możesz ją wyłączyć.");
+        db.EmailApplications.Remove(app);
+        Audit("email_application_deleted", actor, "email_application", id);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
     public async Task RevokeKeyAsync(Guid id, string actor, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);

@@ -59,6 +59,7 @@
         <details>
             <summary>@transport.Name · @(transport.Enabled ? "Aktywny" : "Wyłączony")</summary>
             <EmailTransportForm Transport="transport" />
+            <EmailRecordActions Id="transport.Id" Enabled="transport.Enabled" IsProvider="true" />
         </details>
     }
 </section>
@@ -146,6 +147,7 @@
                                 </form>
                             }
                         </div>
+                        <EmailRecordActions Id="app.Id" Enabled="app.Enabled" />
                     </div>
                 </details>
             }

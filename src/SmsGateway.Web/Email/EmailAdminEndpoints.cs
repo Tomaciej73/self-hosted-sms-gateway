@@ -58,6 +58,15 @@ internal static class EmailAdminEndpoints
                     var success = await smtp.CheckAsync(configured, ct);
                     await audit.RecordAsync("email_transport_checked", actor, "email_transport", configured.Id.ToString(), ct);
                     return Notice(success ? "Połączenie SMTP i TLS działa." : "Połączenie nie działa. Sprawdź host, port, TLS i dane logowania.");
+                case "transport-state":
+                    var transportEnabled = form.Flag("enabled");
+                    await email.SetTransportEnabledAsync(form.Id("id"), transportEnabled, actor, ct);
+                    return Notice(transportEnabled ? "Włączono dostawcę SMTP." : "Wyłączono dostawcę SMTP.");
+                case "transport-delete":
+                    if (!form.Flag("confirm"))
+                        return Notice("Potwierdź usunięcie dostawcy SMTP.");
+                    await email.DeleteTransportAsync(form.Id("id"), actor, ct);
+                    return Notice("Usunięto dostawcę SMTP.");
                 case "application":
                     await email.SaveApplicationAsync(new EmailApplication
                     {
@@ -65,6 +74,15 @@ internal static class EmailAdminEndpoints
                         TransportId = form.Id("transportId"), Enabled = form.Flag("enabled"), DailyRecipientLimit = form.Number("limit")
                     }, actor, ct);
                     return Notice("Zapisano aplikację e-mail.");
+                case "application-state":
+                    var applicationEnabled = form.Flag("enabled");
+                    await email.SetApplicationEnabledAsync(form.Id("id"), applicationEnabled, actor, ct);
+                    return Notice(applicationEnabled ? "Włączono aplikację e-mail." : "Wyłączono aplikację e-mail.");
+                case "application-delete":
+                    if (!form.Flag("confirm"))
+                        return Notice("Potwierdź usunięcie aplikacji e-mail.");
+                    await email.DeleteApplicationAsync(form.Id("id"), actor, ct);
+                    return Notice("Usunięto aplikację e-mail.");
                 case "key":
                     if (!form.Flag("confirm"))
                         return Notice("Potwierdź wygenerowanie klucza. Poprzedni klucz zostanie unieważniony.");

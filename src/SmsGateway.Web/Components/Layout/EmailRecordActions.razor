@@ -1,0 +1,27 @@
+<div class="email-record-actions">
+    <form action="@($"/admin/email/{Resource}-state")" method="post">
+        <AntiforgeryToken />
+        <input type="hidden" name="id" value="@Id" />
+        <button class="secondary" type="submit" name="enabled" value="@(Enabled ? "false" : "true")">
+            @(Enabled ? "Wyłącz" : "Włącz") @Subject
+        </button>
+    </form>
+    <details>
+        <summary>Usuń @Subject</summary>
+        <form class="actions" action="@($"/admin/email/{Resource}-delete")" method="post">
+            <AntiforgeryToken />
+            <input type="hidden" name="id" value="@Id" />
+            <label class="check"><input type="checkbox" name="confirm" required /> Potwierdzam usunięcie</label>
+            <button class="danger" type="submit">Usuń @Subject</button>
+        </form>
+    </details>
+</div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public bool Enabled { get; set; }
+    [Parameter] public bool IsProvider { get; set; }
+
+    private string Resource => IsProvider ? "transport" : "application";
+    private string Subject => IsProvider ? "dostawcę SMTP" : "aplikację e-mail";
+}
