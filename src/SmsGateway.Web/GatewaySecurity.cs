@@ -138,6 +138,8 @@ public static class GatewaySecurity
 
         Require(options.LeaseSeconds > options.ProviderTimeoutSeconds, nameof(options.LeaseSeconds),
             "ustaw wartość większą od Gateway:ProviderTimeoutSeconds.");
+        Require(options.DashboardRefreshSeconds is >= 1 and <= 300, nameof(options.DashboardRefreshSeconds),
+            "ustaw odstęp od 1 do 300 sekund.");
         Require(options.AdminTwoFactorMinutes is >= 1 and <= 15, nameof(options.AdminTwoFactorMinutes),
             "ustaw czas potwierdzenia od 1 do 15 minut.");
         Require(options.AdminRecoveryCodeCount is >= 2 and <= 20, nameof(options.AdminRecoveryCodeCount),

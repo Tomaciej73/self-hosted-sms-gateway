@@ -1,6 +1,74 @@
 const themeKey = "sms-gateway.theme";
 const selector = document.querySelector("[data-theme-select]");
 
+const dashboard = document.querySelector("[data-dashboard-refresh]");
+if (dashboard) {
+    const interval = Number(dashboard.dataset.dashboardRefresh) * 1000;
+    const regionSelector = "[data-dashboard-region]";
+    const regions = [...dashboard.querySelectorAll(regionSelector)];
+    const notice = dashboard.querySelector("[data-dashboard-notice]");
+    const message = dashboard.querySelector("[data-dashboard-message]");
+    const login = dashboard.querySelector("[data-dashboard-login]");
+    let timer;
+    let pending = false;
+    let expired = false;
+
+    function scheduleRefresh() {
+        window.clearTimeout(timer);
+        if (!document.hidden && !expired) {
+            timer = window.setTimeout(refreshDashboard, interval);
+        }
+    }
+
+    async function refreshDashboard() {
+        window.clearTimeout(timer);
+        if (document.hidden || pending || expired) return;
+        pending = true;
+        const request = new AbortController();
+        const timeout = window.setTimeout(() => request.abort(), interval);
+        try {
+            const response = await fetch(dashboard.dataset.dashboardUrl, {
+                cache: "no-store",
+                redirect: "manual",
+                signal: request.signal
+            });
+            if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403) {
+                expired = true;
+                notice.hidden = false;
+                message.textContent = "Sesja wygasła. Zaloguj się, aby wznowić odświeżanie.";
+                login.hidden = false;
+                return;
+            }
+            if (!response.ok) throw new Error("Dashboard refresh failed");
+
+            const fragment = document.createElement("template");
+            fragment.innerHTML = await response.text();
+            const snapshot = fragment.content.firstElementChild;
+            const updatedRegions = snapshot?.matches("[data-dashboard-snapshot]")
+                ? [...snapshot.querySelectorAll(regionSelector)] : [];
+            if (updatedRegions.length !== regions.length ||
+                regions.some((region, index) => region.dataset.dashboardRegion !== updatedRegions[index].dataset.dashboardRegion)) {
+                throw new Error("Dashboard fragment does not match the page");
+            }
+            for (const [index, region] of regions.entries()) {
+                const updated = updatedRegions[index];
+                if (region.innerHTML !== updated.innerHTML) region.replaceChildren(...updated.childNodes);
+            }
+            notice.hidden = true;
+        } catch {
+            message.textContent = "Przegląd pokazuje dane z ostatniego udanego odświeżenia. Ponawiam połączenie.";
+            notice.hidden = false;
+        } finally {
+            window.clearTimeout(timeout);
+            pending = false;
+            scheduleRefresh();
+        }
+    }
+
+    document.addEventListener("visibilitychange", refreshDashboard);
+    scheduleRefresh();
+}
+
 const factorSetup = document.querySelector("[data-factor-setup]");
 if (factorSetup) {
     const timer = factorSetup.querySelector("[data-factor-timer]");

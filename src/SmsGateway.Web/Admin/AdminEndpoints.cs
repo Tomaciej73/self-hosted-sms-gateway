@@ -13,6 +13,7 @@ using SmsGateway.Infrastructure.Administration;
 using SmsGateway.Infrastructure.Persistence;
 using SmsGateway.Infrastructure.Queue;
 using SmsGateway.Infrastructure.Security;
+using SmsGateway.Web.Components.Layout;
 using SmsGateway.Web.Components.Pages;
 using SmsGateway.Web.Email;
 
@@ -31,6 +32,8 @@ public static class AdminEndpoints
             return Results.Redirect("/admin/login");
         }).RequireAuthorization(AdminAuthentication.Policy).ExcludeFromDescription();
         var group = app.MapGroup("/admin").RequireAuthorization(AdminAuthentication.Policy).ExcludeFromDescription();
+        group.MapGet("/dashboard-fragment", async (AdminQueries queries, CancellationToken ct) =>
+            new RazorComponentResult<DashboardContent>(new { View = await queries.DashboardAsync(ct) }));
         AdminTwoFactorEndpoints.Map(app, group);
         group.MapEmailAdministration();
         group.MapPost("/action/{action}", HandleActionAsync);

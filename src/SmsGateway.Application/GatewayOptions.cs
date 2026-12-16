@@ -28,6 +28,7 @@ public sealed class GatewayOptions
     public int BatchSize { get; set; }
     public int MaxPageSize { get; set; }
     public int DashboardDays { get; set; }
+    public int DashboardRefreshSeconds { get; set; }
     public int MaxExportRows { get; set; }
     public int MaxRequestBytes { get; set; }
     public int ApiRequestsPerMinute { get; set; }
